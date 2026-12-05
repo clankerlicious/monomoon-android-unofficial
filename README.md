@@ -2,7 +2,7 @@
 <img style="justify-content: center;" src="./assets/icon/mipmap-xxxhdpi/icon.webp">
 </div>
 
-# monomoon-android-unoffcial
+# monomoon-android-unofficial
 
 An unofficial port of MONOMOON to Android!
 
