@@ -17,6 +17,7 @@ An unofficial port of MONOMOON to Android!
  * Controller support
  * Mouse and Keyboard support (needs more testing!)
  * Accepts your MONOMOON.pck file from your Steam install and patches it on-device
+ * Save files are accessible via DocumentsUI (find it in the sidebar!) and it should be compatible with PC saves
 
 ### Installation:
 
@@ -27,6 +28,7 @@ An unofficial port of MONOMOON to Android!
 ### Known issues:
 
 * Retroid Pocket 6 triggers have exhibited weird behavior; if they give you trouble, try rebinding to non-analog triggers for the inventory and glow
+* This has not been tested through the whole game! Please report issues as you find them! And please, attach your saves to the issues!
 
 ### Tested game versions
 
