@@ -1,0 +1,16 @@
+# Godot regenerates these on import and export.
+.godot/
+
+# Everything the Android build produces (classes, dex, unpacked template, APK)
+# goes to the directory named by scripts/local.sh, outside this tree, so there
+# is nothing here to ignore. Set MONOMOON_LOCAL to move it.
+
+# The GUIDE regression test fetches the addon from GitHub and copies the
+# variant under test over it; only test.gd and test.tscn are ours.
+patch-src/guide-tracker/test/addons/
+patch-src/guide-tracker/test/upstream/
+patch-src/guide-tracker/test/project.godot
+patch-src/guide-tracker/test/mm_steamworks.gd
+patch-src/guide-tracker/test/mm_steamworks.gd.uid
+patch-src/guide-tracker/test/mm_probe.gd
+patch-src/guide-tracker/test/mm_probe.gd.uid

@@ -1,0 +1,125 @@
+package com.monomoon.droid;
+
+/**
+ * The two debug switches and the port's own injected mouse buttons, kept where the engine
+ * half can reach them.
+ *
+ * <p>A Godot game cannot call into the Java around it - except that it can, one way: the
+ * engine's {@code JavaClassWrapper} lets GDScript reach a static method here, and the engine
+ * asks rather than being told. That is what this class is for, and it is a short list:
+ *
+ * <ul>
+ *   <li>{@link #metrics()}, {@link #trace()} and {@link #joymap()} answer
+ *       {@code debug.monomoon.metrics}, {@code debug.monomoon.trace} and
+ *       {@code debug.monomoon.joymap}. None can be read from GDScript - an Android system
+ *       property is not visible to the engine - and all three decide what this run does with
+ *       the pad rather than what it draws: how much goes to the log (both off unless set),
+ *       and whether the port registers a controller mapping of its own (on unless
+ *       {@code debug.monomoon.joymap} says {@code 0});</li>
+ *   <li>{@link #holdPointer(int, boolean)} and {@link #pointerButtons()} are the port's book
+ *       of the mouse buttons it injects for the touch overlay. MONOMOON's Moon Interact is a
+ *       <em>held</em> button, so a press and a release are two events with a gap in between,
+ *       and during that gap GUIDE's latch is the port's own doing and must not be mistaken
+ *       for a phantom. Whether Godot tracks mouse state for an injected event is Godot's
+ *       business; guessing wrong would cut a hold the player is making.</li>
+ * </ul>
+ *
+ * <p>It used to carry more: the engine's measured trigger rows going one way and the list of
+ * axes whose convention the Java side had not settled coming back the other, which is how the
+ * rewrite route kept its two halves in step. That machinery is gone (TRIGGER_EXPERIMENTS.md),
+ * and with it the last thing this class held that described a pad rather than a run.
+ */
+public final class MMonoPadState {
+
+	private MMonoPadState() { }
+
+	private static final Object lock = new Object();
+
+	private static Boolean metrics;
+	private static Boolean trace;
+	private static Boolean joymap;
+	private static int pointerButtons;
+
+	/**
+	 * Whether this run was started with {@code debug.monomoon.metrics} set. Read once, on
+	 * first asking: a property set after launch is not a thing a player can do to a running
+	 * game anyway, and the answer gates a per-pass decision that would otherwise pay for a
+	 * reflection call four times a second.
+	 */
+	public static boolean metrics() {
+		synchronized (lock) {
+			if (metrics == null) metrics = isOn(systemProperty("debug.monomoon.metrics"));
+			return metrics;
+		}
+	}
+
+	/**
+	 * {@code debug.monomoon.trace}, read the same way. The field question it answers is not
+	 * what an axis reads but what the game decided from it - the guide value, the engine
+	 * value, the action's own bool, once a second while somebody is watching - so a player's
+	 * log stays quiet unless the property is set before launch.
+	 */
+	public static boolean trace() {
+		synchronized (lock) {
+			if (trace == null) trace = isOn(systemProperty("debug.monomoon.trace"));
+			return trace;
+		}
+	}
+
+	/**
+	 * Whether this run registers the port's own controller mapping, {@code true} unless
+	 * {@code debug.monomoon.joymap} says otherwise. It stays a switch rather than unconditional
+	 * because what it changes is how the *engine* reads the pad, so a field report has to be
+	 * able to put the player back on the engine's own row and ask what changed
+	 * ({@code adb shell setprop debug.monomoon.joymap 0}, before launch). The row it registers
+	 * is the engine's with one character off each trigger, measured against a synthetic pad and
+	 * the pad in daily use; the port has no other route to a pad whose built-in row lies about
+	 * its units.
+	 */
+	public static boolean joymap() {
+		synchronized (lock) {
+			if (joymap == null) joymap = !isOff(systemProperty("debug.monomoon.joymap"));
+			return joymap;
+		}
+	}
+
+	/**
+	 * The mouse buttons the port itself is holding down, one bit per button index. The bit is
+	 * the injected Android button index - primary, secondary, tertiary are 1, 2, 3, and Godot's
+	 * left, right, middle are the same three numbers, which is what lets the engine side read
+	 * it back.
+	 */
+	public static void holdPointer(int button, boolean down) {
+		synchronized (lock) {
+			pointerButtons = down ? (pointerButtons | (1 << button))
+				: (pointerButtons & ~(1 << button));
+		}
+	}
+
+	public static int pointerButtons() {
+		synchronized (lock) { return pointerButtons; }
+	}
+
+	private static boolean isOn(String v) {
+		return "1".equals(v) || "true".equalsIgnoreCase(v);
+	}
+
+	/**
+	 * The other way round, for a switch that ships on: {@code 0} and {@code false} ask for the
+	 * old behaviour. An unset property reads as the empty string, which is neither, so the
+	 * default is what an untouched device gets.
+	 */
+	private static boolean isOff(String v) {
+		return "0".equals(v) || "false".equalsIgnoreCase(v);
+	}
+
+	private static String systemProperty(String key) {
+		try {
+			Class<?> sp = Class.forName("android.os.SystemProperties");
+			Object v = sp.getMethod("get", String.class, String.class).invoke(null, key, "");
+			return v == null ? "" : v.toString();
+		} catch (Throwable unavailable) {
+			return "";
+		}
+	}
+}

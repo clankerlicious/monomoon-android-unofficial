@@ -1,0 +1,11 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="mmtrk"
+config/features=PackedStringArray("4.6", "GL Compatibility")
+
+[autoload]
+
+GUIDE="*res://guide_stub.gd"

@@ -1,0 +1,349 @@
+# Working notes for the MONOMOON Android port
+
+For whoever edits this next. `README.md` is the player-facing page; this file is
+the parts of the port that are easy to get wrong and hard to rediscover. The
+per-version narrative is deliberately not here — it is in `git log`, and in
+earlier revisions of `README.md` (`git show <rev>:README.md`).
+
+## Conventions this repo keeps
+
+- **No secrets in the tree.** No passphrase, keystore, serial, account name or
+  path under a user's home directory. The signing key and its password live in
+  `$MONOMOON_LOCAL`: password from `MONOMOON_KS_PASS`, or a `monomoon.pass` file
+  beside the keystore (`0600`). A keystore created by the build gets a random
+  password written to that file. An empty password is only ever what an
+  *explicitly* empty `MONOMOON_KS_PASS` says, never a silent default.
+- **No end-user device names.** Write *a LineageOS phone*, *an Android gaming
+  handheld*, *a dev-unlock phone*. Generic names that are part of the problem —
+  `Xbox Wireless Controller`, `8BitDo Pro 2`, `Default Android Gamepad` — stay,
+  because those are entries in Godot's mapping database, not our hardware.
+  Numbers measured on a device stay with the measurement; the device's model is
+  not part of the evidence.
+- Comments say *why*, with the number that decided it. Commit messages are
+  imperative, one decision each, with the reasoning and what was measured.
+- Verification is the narrowest thing that covers the change; the user's report
+  of a failure is ground truth, not a claim to re-test.
+
+## Hard constraints
+
+- The APK contains no game content. The player picks their own pack; nothing
+  here is redistributable as a game.
+- `arm64-v8a` only; Android 7.0 / API 24 minimum.
+- Pack must be Godot 4.5+ (pack format v3). The engine library is Godot 4.6.3
+  built with `disable_path_overrides=no`, or `--main-pack` is ignored and a pack
+  that is not baked into the APK cannot be started (`third_party/HOWTO.md`).
+- `project.binary` is never touched. The game ships a 640×352 viewport with
+  integer scaling; on a phone surface that factor (×3) is what keeps the pixel
+  art legible, and forcing a 1920×1080 viewport drops it to 1.
+- Anything edited under `patch-src/` must be recompiled before a build:
+  `nix-shell --run ./patch-src/build.sh` → `assets/patch/*.gdc`.
+  `build-apk.sh` does not do it, and an APK built without it ships the old
+  `.gdc` and behaves as though the edit were someone else's. `md5sum
+  assets/patch/*.gdc` before and after is the cheap confirmation.
+
+## Where things live
+
+`scripts/local.sh` names the machine half of the build (`$MONOMOON_LOCAL`,
+default `../monomoon-build`): the engine `.so`, the export template APK,
+`monomoon.keystore` and its `.pass`, the `--adb-backup` inputs, the FHS caches
+and `build/` output. The repository is source only.
+
+Released APKs go in `../monomoon-android-unofficial-releases/` as
+`monomoon-android-unofficial-<version>.apk`, with `SHA256SUMS` regenerated
+(`sha256sum *.apk > SHA256SUMS`). Rebuilds are **not** byte-identical —
+`apktool b` writes zip timestamps — so compare packaging by entry list and
+CRC-32 (`unzip -v … | awk '{print $1,$7,$8}' | sort`), not by digest.
+
+Version comes from `VERSION`; the build stamps `versionName` and a derived
+`versionCode` (`0.1.0` → 100, `1.0.0` → 10000) because the template ships none.
+
+## Commands
+
+```sh
+nix-shell                                   # JDK 17, apktool, Godot 4.6, adb
+nix-shell --run scripts/test-guide.sh       # headless engine against real GUIDE, cases A-E
+nix-shell --run ./patch-src/build.sh        # .gd -> assets/patch/*.gdc
+./scripts/with-fhs.sh scripts/build-apk.sh [--adb-backup]
+./scripts/build-fakepad.sh                  # NDK-built uinput pad, see below
+```
+
+`test-guide.sh` runs its suite twice, and only the first run is a gate: the port's
+tracker must pass cases A-E, then the same suite runs against GUIDE's own tracker,
+where case B must **fail** — that failure is the bug the patch exists for. A green
+second run means the harness stopped loading the upstream addon, not that
+something improved.
+
+The APK build runs inside a glibc sandbox because the Android build-tools are
+generic-glibc binaries and a Nix-only userland cannot exec them.
+`scripts/dev-packages.nix` is the one package list; `fhs-shell.nix` builds the
+sandbox from it and `dev-paths.nix` prints the `PATH`/`LD_LIBRARY_PATH` that
+`with-fhs.sh` exports inside it. `buildFHSEnv` does **not** put its `extraPkgs`
+on the sandbox's PATH — it symlinks its tree into the chroot entry by entry and
+keeps what already exists, and `/bin`, `/usr`, `/etc` exist — hence the
+injection. Do not cache that answer in a symlink farm or link: it goes stale
+against the store path the sandbox is already using.
+
+## Installing a pack
+
+`MMonoInstaller` copies or unzips the pack, then `PckPatch` rewrites its
+directory so five entries point at payloads appended to the file. Three are
+compiled replacements shipped in the APK; two are GUIDE's device profiles read
+back out of the pack and edited in place (`ResDeviceSwitch`), so the APK carries
+no game data. The remaining ~280 MB is copied byte-for-byte and never parsed.
+
+| Entry | Why |
+| --- | --- |
+| `gg/scripts/game/steamworks.gdc` | Steam autoload replaced with a no-op that keeps the members other scripts read — the depot ships no Android `godotsteam`, so the real one fails at boot. Its `_process` also publishes what the engine reads for the two trigger axes to `user://mm_trig`, and refreshes GUIDE's axis table from the engine. |
+| `…/steam_achievements_controller.gdc` | Same reason one level up: builds the in-game achievement list instead of asking Steam. |
+| `addons/guide/guide_input_tracker.gdc` | GUIDE forwards input from `_unhandled_input`, which only sees what no Control wanted — keys never arrive, so keyboard bindings stay dead. The patch takes keys in `_input`. |
+| `global_keyboard_and_mouse.res`, `global_controller.res` | Edited in place: four device flags false in the controller profile, `touch=true` in the keyboard one. Stock GUIDE only ever selects keyboard-and-mouse, because it distinguishes a real gamepad from mouse events and a phone enumerates neither; the edited pair lets the first touch switch the game into its controller profile, so prompts, cursor and rebinding pages are the pad's. |
+
+An installed pack keeps whichever patches were applied to it, so `launchGame`
+runs `MMonoInstaller.refreshPatches` first: each shipped `.gdc` is compared with
+the md5 the pack stores for that entry and only differing ones are rewritten,
+with `PckPatch.replaceInPlace` — payloads appended after the data blob, the new
+directory appended after them, one 8-byte edit to the header's directory
+pointer. Both directories are valid at every point in that sequence, so a power
+cut costs a few kilobytes of dead weight rather than the game, and the pack is
+never copied. A current pack costs one directory read.
+
+## Input model
+
+- The overlay is one `View` that hit-tests every pointer itself. A `ViewGroup`
+  gives a gesture to the first child that claims it, which would starve the
+  second finger resting on the aim area — MONOMOON moves with one thumb and
+  aims with the other.
+- Injected `KeyEvent`s must carry a **Linux evdev scan code**: Android derives
+  the *physical* keycode from it and GUIDE reads only `physical_keycode`. Scan
+  code 0 reads as "no key" and every keyboard-authored binding stays dead.
+  `MMonoApp.scanCode` maps what the overlay uses.
+- Aim sends **relative deltas** only. A cursor-positioned hover hands the Moon
+  axis the whole jump from wherever the cursor last was, which reads as the moon
+  teleporting across the room.
+- Touch slop is not uniform: most circles reach 20% past their drawn edge, the
+  D-pad arms deliberately opt out (drawn edge, like a physical cross, so they
+  can sit 5dp apart), and the aim-stick toggle draws 32dp and hits at 48dp. A
+  button cannot be packed closer than a fifth of its own diameter without its
+  neighbour's hit area swallowing it.
+- The cross is anchored as one piece, measured **up** from the bottom 121dp line
+  that the side arms sit on. Measuring the up arm down from the top
+  landed one arm-spacing above that line on a 20:9 420dpi panel and stranded it
+  380px too high on a 16:9 320dpi one. Drawing and hit area come from the same
+  coordinates, so a mis-anchored arm mis-aims the target as well as the ink;
+  nothing logs it — read the `Control` entry's margins and size plus a screenshot.
+- A real mouse is handed to the engine, not routed through the overlay:
+  `onTouchEvent` returns false when the source **is** `SOURCE_MOUSE` (an `&`
+  test would also catch a finger, because `SOURCE_TOUCHSCREEN` shares the
+  pointer-class bit). This matters because Godot decides "mouse" from source and
+  tool type and never reads `getActionButton()`, so `ACTION_BUTTON_PRESS` is
+  dropped and only the pressed `ACTION_DOWN/MOVE/UP` stream can say a button is
+  *held* — which Moon Interact is. The three toggles stay clickable.
+- `MMonoApp.isTelevision` asks about the **touchscreen first**; only a touchless
+  device that then reports leanback or a television uiMode loses the overlay. A
+  handheld once answered the TV question yes and shipped with no controls at
+  all. Nothing in the decision reads input devices, so a connected pad can never
+  hide the overlay.
+- BACK is inert on purpose. Several handhelds send Start as `KEYCODE_BACK`, and
+  the engine treated BACK as quit: the report was "crashes whenever I press
+  start in game" with no exception, no signal and no tombstone. Quit lives on the
+  game's title menu and in Android's recents.
+- Overlay options are written **with the game's writes**, not on tap:
+  `MMonoSaveWatch` walks `user://SavedGames` and `user://Prefs` once a second on
+  its own thread (~0.7 ms per walk) and announces a save after two quiet seconds
+  (15 s ceiling), which flushes `shared_prefs/controls.xml`; pause and the
+  in-game Quit flush too. `controls.xml` is outside both watched roots and
+  `mm_*`/dot-files are skipped by name, so the flush cannot wake the watcher.
+  Cost: a toggle changed since the last save is lost only if the process dies
+  without a pause.
+
+## Trigger rest
+
+Moon Interact is a GUIDE binding on `JOY_AXIS_TRIGGER_RIGHT`, a
+`GUIDETriggerPressed` at `actuation_threshold = 0.2` (axis 5 is right, 4 left).
+`TRIGGER_ISSUES.md` holds the week those two numbers cost and the route this repo has
+since abandoned; **`TRIGGER_EXPERIMENTS.md` is the current account** and holds the
+measured facts, the prior art and the reasoning. What the port does now, in one paragraph:
+
+Godot takes each pad's axis list positionally (`GodotInputHandler.onInputDeviceAdded`:
+MotionRanges with a joystick or gamepad source, hats dropped, deduped, **sorted by Android
+axis number**, position *i* forwarded as Godot axis *i*) and then runs the values through the
+mapping its built-in database selected - the uid being the hex of the first sixteen characters
+of the device *name*, since Android hands over no GUID. This pad ("Xbox Wireless Controller",
+uid `58626f7820576972656c65737320436f`) matches the engine's `Xbox Series X Controller` row,
+whose `lefttrigger:+a4,righttrigger:+a5` says "signed axis, take the positive half", which the
+engine applies as `2v - 1`. The pad's `LTRIGGER`/`RTRIGGER` are unsigned `min=0.000 max=1.000`
+and rest at 22 and 25 counts, so its released trigger arrives at **-0.83 / -0.80**, GUIDE's
+`abs()` clears 0.2 with it, and MONOMOON latches that edge. The axis was always the right one -
+the engine's own connect log says `Mapping Android axis 17 to Godot axis 4` - the *mapping* was
+wrong about its units.
+
+The fix is therefore in the mapping layer, which is the engine's own mechanism for exactly this.
+The engine's row for that uid, read out of the shipped `libgodot` with `strings`, ends its two
+triggers in `+a4`/`+a5`; `_apply_joy_mapping` drops that row and registers it again with the `+`
+off and nothing else changed - name included, because `_set_joypad_mapping` renames the pad to
+the row's name and the port's own tables are keyed by name:
+
+```gdscript
+Input.remove_joy_mapping(uid)
+Input.add_joy_mapping("58626f7820576972656c65737320436f,Xbox Series X Controller,a:b0,…,"
+	+ "lefttrigger:a4,righttrigger:a5,platform:Android,", true)
+```
+
+`remove` first is not decoration: `Input::add_joy_mapping` **appends** to `map_db` and a pad
+resolves to the *first* row carrying its uid, so adding alone leaves the built-in row in front and
+changes nothing - measured, with the registration line in the log and the pad still reading -0.80
+at rest. On by default, with `debug.monomoon.joymap 0` putting a pad back on the engine's own row
+for a field report. Measured both ways: on a uinput pad with the same name
+(`scripts/fakepad.c --layout xbox --trigs LT:22,RT:25 --press RT:255`) rest passes through at
+0.086/0.098, a squeeze reaches `1.000` and GUIDE's value with it, and the release comes back to
+`0.098` with GUIDE at `0.000`; on the pad in daily use the same two launches give
+`rest: … axis=5 rest=0.10 travel=0.00..0.98`, `mover: dev=0 axis=5 … returns to 0.0` and
+`latches=0` across every one of 392 trace samples, with `MMonoPad floor:` never printed - no
+negative trigger value exists any more. Nothing else rewrites a pad value on the way to the
+engine any more:
+`MMonoPadTable`, `MMonoPadMap`, the convention ladder, the squeeze probe, the per-slot
+null tuner and the axis pin are all deleted, and `dispatchGenericMotionEvent` passes pad events
+through untouched.
+
+**Read `TRIGGER_ISSUES.md` before changing anything in this section.** It holds the
+measured facts behind it — the raw `getevent` rest values, the arithmetic that pins the
+rescale, GUIDE's `abs()` comparison, the four defects that turned one pad's resting
+offset into a week of repeat reports, and the log lines that identify each one — so a
+diagnosis starts from numbers instead of from a fresh guess.
+
+**A stuck control is not automatically this fault.** The floor that fixes the sign shipped first and
+the moon stayed lit: GUIDE also latches its key and mouse-button tables out of *events*, so a
+synthesized press whose release is lost - pause, focus loss, a claimed event - holds an action for
+the session, and a binding's `value_bool` is shared across contexts, so a *keyboard* binding holding
+it makes the *controller* one read actuated with its axis at rest. `debug.monomoon.trace 1` prints
+GUIDE's tables, the engine's and the port's own hold book next to each other and names the input
+resource holding each actuated action; the same ledger carries the numbers and the invariants
+(`_release_phantom_inputs`, `_sync_any_row`, `MMonoPadState.pointerButtons`).
+
+What is left of the port's arithmetic on the trigger axes is two gates in the autoload, each of
+which logs once: `_allowed_axis_value` raises a negative trigger reading to 0.0
+(`MMonoPad floor:`) because GUIDE decides with `abs()`, and reads an axis sitting at its own
+learned resting value as released (`MMonoPad null:`) because this pad's `flat` is 0 and its pots
+rest at 0.09 rather than at 0. They change what GUIDE makes of a value, not what the engine reads
+from the pad, and since the mapping fix they have been measured apart. `floor:` has not printed
+once: with the row corrected no negative trigger value exists on this pad, so its only remaining
+customer is a pad whose trigger slot really does hold a signed stick parked at -1. `null:` prints
+once per axis per launch, at the learned rest, and here it has nothing to do - 0.086 against the
+game's own 0.2 - but a pad that rests *past* 0.2 (0.21 and 0.24 have both been traced on one
+handheld) actuates at rest through any correct mapping, and there the gate is the only thing
+between the player and a held control. So neither goes on this pad's evidence alone.
+
+`app/MMonoPadState.java` is the one object the two halves talk to, and it now holds only what a
+run decides, never what a pad is: the `debug.monomoon.metrics`, `.trace` and `.joymap` switches
+(an Android system property is invisible to GDScript, so GDScript asks) and the mouse buttons the
+touch overlay is holding on purpose. `JavaClassWrapper` is how the engine reaches it: an
+Android-only singleton whose bare name GDScript would resolve at parse time, so the autoload asks
+`Engine` for it rather than naming it in source — one script for the device and for the desktop
+engine the regression suite runs on. A run prints which channel it got, once
+(`MMonoPad channel: …`).
+
+GUIDE keeps its own copy of the axis table and learns only from events it is
+handed, so a pad event claimed upstream — or a focus loss, since GUIDE's
+`focus_lost()` clears keys but not axes — leaves an action actuated forever. The
+patched tracker takes joypad motion and buttons in `_input` (mouse and touch stay
+late on purpose: a click a UI button consumed must not also fire interact), the
+autoload refreshes `_joy_axes` from `Input.get_joy_axis` every frame, and a
+watchdog releases anything GUIDE still held ten frames after the engine let go.
+The refresh runs first, so `MMonoPad shadow released` now means the divergence
+came back *after* the refresh. The refresh can release a phantom; it can never
+create an actuation.
+
+## Diagnostics
+
+Shipped logging is milestone-only: 0 lines per minute of play, one per event.
+
+| Line | Meaning |
+| --- | --- |
+| `pad connected/added/changed: <pad> … godot-axes 0=X[…] 1=Y[…] …` | the pad's own axis list in the order Godot numbers it, from `InputDevice.getMotionRanges()`; the ranks are what a mapping row binds |
+| `pad …: triggers at godot axis 6/7 …` | where `AXIS_LTRIGGER`/`AXIS_RTRIGGER` land in the app's enumeration of that list, said next to where the engine's row for the name points |
+| `pad rest pulsed: …` | what the engine was told before its own `0.0` seed |
+| `GodotInputHandler: - Mapping Android axis 17 to Godot axis 4` | the engine's own verdict on the same question, printed by the engine; compare it with the line above rather than reasoning about it |
+| `MMonoPad joyaxes: dev=… guid=… resting 0=… 5=…` | every axis as the engine reads it, once per pad name; `guid` is the uid a mapping row must carry |
+| `MMonoPad joybind: ctx=… action=… kind=joy_axis_1d ji=-1 axis=5 trigger=guide_trigger_pressed(0.2)` | what the game actually binds, read off G.U.I.D.E once per run |
+| `MMonoPad joymap: … registering <row>` | the mapping fix applied, and the row that replaced the engine's |
+| `MMonoPad rest: … axis=… rest=… travel=…` | the same answer from inside the game. Read `travel` before believing `rest`: the kernel drops a repeated absolute value, so a trigger nobody has touched yet reports a travel of `0.00..0.00` |
+| `MMonoPad mover: dev=… axis=… base=… now=…` | an engine axis left its first-seen value, and came back: which control a finger actually moves |
+| `MMonoPad floor:` / `MMonoPad null:` | one of the two GUIDE gates fired, logging once per axis. Since the mapping fix `floor:` has not printed on the pad in daily use; `null:` prints once per axis per launch at its learned rest |
+| `MMonoPad shadow released …` | the only pad line that fires during play |
+| `game wrote <file> (N files)` / `control options written` | the save watch and the overlay flush |
+| `save watch: watching SavedGames(…) Prefs(…)` | at startup, with each file's age — the only way to tell from a log whether the port's idea of this game's save locations matches the game's |
+
+```sh
+adb logcat -d | grep -aE "MMono|MMonoPad|GodotInputHandler" > pad-report.txt
+adb shell getprop | grep monomoon >> pad-report.txt
+```
+
+Three switches, all read once per process by `MMonoPadState` (a property set after launch
+does not affect the running game, and an app update does not clear one — only a reboot does,
+so a report has to show the `getprop` lines above):
+
+- `debug.monomoon.joymap` controls the corrected mapping row for the pads named in `JOYMAP_ROWS`.
+  It ships **on**: only `0` or `false`, set before launch, leaves a pad on the engine's own row,
+  which is how a report is read against the unpatched behaviour. `MMonoPad joymap: … registering …`
+  in the log is the row being in force.
+- `debug.monomoon.trace 1` prints once a second what the game *decides* — GUIDE's value, the
+  engine's value, the actions' own bools, GUIDE's tables and the port's hold book next to each
+  other.
+- `debug.monomoon.metrics 1` adds one line a minute per side: the engine's `sync:` / `mirror:`
+  counts. The engine learns both decisions from `MMonoPadState`, because GDScript cannot read a
+  system property and the marker files that used to carry those answers are gone. `mirror:`
+  answers whether GUIDE mirrors its actions into Godot's own action system — on the shipped pack
+  it mirrors none of the 40 mappings across six contexts, so the same lines print GUIDE's value
+  beside the engine's with the threshold and the settled bool.
+
+Deeper instrumentation is a checkout away, not a rewrite: an earlier revision of this
+tree (`git log -S "pad trace"`) still has `pad trace`, `MMonoPad joy:` and
+`MMonoPad act:`.
+`patch-src/guide-tracker/probe.gd` runs the action probe headlessly against a real
+GUIDE, which is what `scripts/test-guide.sh` does, so most questions settle
+without a phone. A pad layout nobody owns can be conjured instead:
+`scripts/build-fakepad.sh` compiles `scripts/fakepad.c` with the NDK and pushes it;
+run as the adb shell user (in `uhid` on a dev unlock, no root) it creates a uinput
+pad with either `--layout standard` (signed `RZ` landing in the sorted slot the
+game reads) or `--layout xbox` (named so Godot rescales it, resting at 0.09).
+Start the pad before launching and keep the game focused — a paused activity does
+not tick, which from the log looks exactly like a patch that was never installed.
+
+A wired pad occupying the only USB port makes its own report impossible: Bluetooth
+frees the port, and the same capture then works during play.
+
+## Storage
+
+The Files sidebar (`MMonoProvider`) projects `gamedata/` (the installed patched
+pack, replaceable), `SavedGames/` and `Prefs/` — the game's own `user://`
+directories, live in both directions. `assets/backup/` names the player state
+rather than subtracting from it: `SavedGames/` and `Prefs/` travel, pack, shader
+cache, engine logs and install markers do not, so a restore ends with the launcher
+asking for a pack again.
+
+`--adb-backup` marks the build `android:debuggable`, which recent Android requires
+before `BackupManagerService` will let `adb backup` touch a sideloaded app targeting
+SDK 31+. The same flag is what makes the saves reachable without root, which is how
+they move between installs — a debuggable build and a release one, say:
+
+```sh
+adb exec-out "run-as <package> sh -c 'cd files && tar -c SavedGames Prefs'" > saves.tar
+base64 -w0 saves.tar | adb shell "run-as <new package> sh -c \
+  'base64 -d > files/s.tar && cd files && tar -xf s.tar && rm s.tar'"
+```
+
+Application id `unofficial.android.monomoon`. The game writes
+`SavedGames/save_<slot>.cfg` with `.bak` and `.bak2` rotating behind it, and
+`Prefs/settings.cfg` — usually on leaving its settings screen and at checkpoints,
+not continuously.
+
+## Known traps
+
+- Rebuild the `.gdc` files after touching `patch-src/` (see Hard constraints).
+- Compare packaging by CRC, not digest.
+- `logcat --pid=` works on a modern device; `logcat -c` before you need a
+  window, and never pipe a whole `adb shell` command to `/dev/null` — that eats
+  the output you were collecting.
+- Screenshots prove layout, not input: the overlay draws only in the modes the
+  stored option allows.
+- Position-derived axis numbers: never assume `TRIGGER_RIGHT` is a trigger.

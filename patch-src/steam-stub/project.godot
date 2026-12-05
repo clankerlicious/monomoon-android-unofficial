@@ -1,0 +1,13 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="mmpatch"
+config/features=PackedStringArray("4.6", "GL Compatibility")
+
+[autoload]
+
+; compile-only: steamworks.gd names the game's GUIDE autoload for the pad
+; probe's context field. guide_stub.gd is not injected.
+GUIDE="*res://guide_stub.gd"

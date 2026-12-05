@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  adb backup (legacy transport). Godot's user:// is the app's whole files
+  directory, so the backup names the player state instead of subtracting from
+  it: SavedGames/ and Prefs/ travel, the 200 MB installed pack, the shader
+  cache, the engine logs and the install marker do not. The launcher rebuilds
+  the pack from the installer/ drop zone after a restore.
+-->
+<full-backup-content>
+	<include domain="file" path="SavedGames" />
+	<include domain="file" path="Prefs" />
+</full-backup-content>
