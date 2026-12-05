@@ -1,12 +1,14 @@
-<div style="text-align: center; margin-bottom: 16px;">
-<img style="justify-content: center;" src="./assets/icon/mipmap-xxxhdpi/icon.webp">
-</div>
+<p align="center" style="margin-bottom: 16px;">
+  <img  src="./assets/icon/mipmap-xxxhdpi/icon.webp">
+</p>
 
 # monomoon-android-unofficial
 
 An unofficial port of MONOMOON to Android!
 
-<div  style="text-align: center; margin: 32px;"><img src="./assets/screenshot.png" style="max-width: 500px;"></div>
+<p align="center" style="margin: 32px;">
+  <img src="./assets/screenshot.png" style="max-width: 500px;">
+</p>
 
 ## Requires a purchased copy of the game! Get it [here](https://store.steampowered.com/app/3285880/MONOMOON/)!
 
