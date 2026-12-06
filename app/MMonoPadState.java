@@ -1,8 +1,8 @@
 package com.monomoon.droid;
 
 /**
- * The two debug switches and the port's own injected mouse buttons, kept where the engine
- * half can reach them.
+ * The debug switches and the port's own injected mouse buttons, kept where the engine half can
+ * reach them.
  *
  * <p>A Godot game cannot call into the Java around it - except that it can, one way: the
  * engine's {@code JavaClassWrapper} lets GDScript reach a static method here, and the engine
@@ -16,6 +16,10 @@ package com.monomoon.droid;
  *       the pad rather than what it draws: how much goes to the log (both off unless set),
  *       and whether the port registers a controller mapping of its own (on unless
  *       {@code debug.monomoon.joymap} says {@code 0});</li>
+ *   <li>{@link #stretchMode()} answers {@code debug.monomoon.stretch}, which forces the screen
+ *       fit that {@code steamworks.gd} otherwise decides from the panel's size. It is here for
+ *       the same reason as the pad switches - GDScript cannot see a system property - although
+ *       what it settles is the picture, not the pad;</li>
  *   <li>{@link #holdPointer(int, boolean)} and {@link #pointerButtons()} are the port's book
  *       of the mouse buttons it injects for the touch overlay. MONOMOON's Moon Interact is a
  *       <em>held</em> button, so a press and a release are two events with a gap in between,
@@ -38,6 +42,7 @@ public final class MMonoPadState {
 	private static Boolean metrics;
 	private static Boolean trace;
 	private static Boolean joymap;
+	private static Integer stretch;
 	private static int pointerButtons;
 
 	/**
@@ -80,6 +85,25 @@ public final class MMonoPadState {
 		synchronized (lock) {
 			if (joymap == null) joymap = !isOff(systemProperty("debug.monomoon.joymap"));
 			return joymap;
+		}
+	}
+
+	/**
+	 * The forced screen fit, {@code debug.monomoon.stretch}: {@code integer} keeps the pack's
+	 * own whole-number scaling of its 640x352 base, {@code fractional} fills the panel with a
+	 * ratio that is not a whole number, and anything else - an unset property included - leaves
+	 * 0 so the engine half makes the call from the panel's size. Read once for the run, like the
+	 * switches above. The numbers are the contract with {@code steamworks.gd}: 1 integer,
+	 * 2 fractional.
+	 */
+	public static int stretchMode() {
+		synchronized (lock) {
+			if (stretch == null) {
+				String v = systemProperty("debug.monomoon.stretch")
+					.trim().toLowerCase(java.util.Locale.ROOT);
+				stretch = "integer".equals(v) ? 1 : "fractional".equals(v) ? 2 : 0;
+			}
+			return stretch;
 		}
 	}
 

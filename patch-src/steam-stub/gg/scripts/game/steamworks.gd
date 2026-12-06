@@ -232,9 +232,69 @@ func _report_action_mirror(force := false, only := false) -> void:
 				String(ctx.get("display_name")), maps.size(), mirrored])
 
 
+## Screen fit. The pack ships `display/window/stretch/scale_mode="integer"` on a 640x352 base,
+## and that whole-number rule is what keeps the pixel art crisp: a 1080-tall panel takes 3x =
+## 1056, and nobody notices the 12px bar. A 960-tall panel can do no better than 2x = 704, so a
+## fifth of the screen goes black around a game that now reads as broken - reported on a Pixel 9
+## Pro, where the overlay (an Android view at the real surface size) still filled the screen and
+## made the band obvious. So: keep integer while the bar stays under STRETCH_BAR of the screen
+## height, and hand the engine `content_scale_stretch = Fractional` past it, which draws the same
+## content at whatever ratio fills the panel - rows of two device pixels next to three, but no
+## frame of black. `debug.monomoon.stretch` forces either answer, because it is the only way to
+## see both behaviours on one device without a rebuild.
+##
+## The height is the axis that decides. `Window::_update_viewport_size()` takes its integer factor
+## as `min(floor(screen.x / viewport.x), floor(screen.y / viewport.y))`, and whether the aspect
+## setting widens the viewport first or bars it afterwards, both terms come out at
+## window_height / 352 - so the height governs on any panel. The stretch property is the knob, not
+## `content_scale_factor`: under integer scaling the engine floors that factor and then uses it
+## only as a divisor of the render resolution, so a fractional factor written there is rounded back
+## to the same bars.
+const STRETCH_BAR := 0.10
+const FIT_NONE := 0
+const FIT_INTEGER := 1
+const FIT_FRACTIONAL := 2
+var _fit_seen := Vector2(-1, -1)
+var _fit_done := Vector2(-1, -1)
+
+## The Java half's `stretchMode()`: 0 leaves this rule in charge, 1 and 2 force the answer.
+## An int crosses the boundary the same way `metrics` and the pointer mask already do.
+func _stretch_forced() -> int:
+	var js = _java_state()
+	return int(js.call("stretchMode")) if js != null else FIT_NONE
+
+
+func _fit_screen() -> void:
+	var root = get_tree().root
+	var win := Vector2(root.size)
+	if win == _fit_seen:
+		return
+	_fit_seen = win
+	var base_y := float(ProjectSettings.get_setting("display/window/size/viewport_height"))
+	if base_y <= 0.0 or win.y <= 0.0:
+		return
+	var forced := _stretch_forced()
+	var whole := int(win.y / base_y)
+	var bar := (win.y - base_y * whole) / (2.0 * win.y)
+	if forced == FIT_FRACTIONAL:
+		root.content_scale_stretch = Window.CONTENT_SCALE_STRETCH_FRACTIONAL
+		print("MMonoPad stretch: %dx%d fractional forced" % [int(win.x), int(win.y)])
+		return
+	if forced == FIT_NONE and not (whole >= 1 and bar <= STRETCH_BAR):
+		root.content_scale_stretch = Window.CONTENT_SCALE_STRETCH_FRACTIONAL
+		print("MMonoPad stretch: %dx%d goes fractional, x%d would leave a %.1f%% bar"
+			% [int(win.x), int(win.y), whole, bar * 100.0])
+		return
+	root.content_scale_stretch = Window.CONTENT_SCALE_STRETCH_INTEGER
+	print("MMonoPad stretch: %dx%d keeps integer x%d, %.1f%% bar%s"
+		% [int(win.x), int(win.y), whole, bar * 100.0,
+			" (forced)" if forced == FIT_INTEGER else ""])
+
+
 func _process(_delta: float) -> void:
 	# The original pumps Steam callbacks here; nothing to pump while
 	# steam_enabled is false.
+	_fit_screen()
 	if not _shadow_checked:
 		_shadow_checked = true
 		_shadow_ok = _find_state()

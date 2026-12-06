@@ -278,7 +278,7 @@ adb logcat -d | grep -aE "MMono|MMonoPad|GodotInputHandler" > pad-report.txt
 adb shell getprop | grep monomoon >> pad-report.txt
 ```
 
-Three switches, all read once per process by `MMonoPadState` (a property set after launch
+Four switches, all read once per process by `MMonoPadState` (a property set after launch
 does not affect the running game, and an app update does not clear one — only a reboot does,
 so a report has to show the `getprop` lines above):
 
@@ -295,6 +295,30 @@ so a report has to show the `getprop` lines above):
   answers whether GUIDE mirrors its actions into Godot's own action system — on the shipped pack
   it mirrors none of the 40 mappings across six contexts, so the same lines print GUIDE's value
   beside the engine's with the threshold and the settled bool.
+- `debug.monomoon.stretch integer|fractional` forces the screen fit and is the only way to see
+  both behaviours on one device without a rebuild. The pack ships `scale_mode="integer"` on a
+  640×352 base; that is what keeps the art crisp where the panel height is a near multiple of 352
+  (1080 → 3× = 1056, a 12px bar) and what wastes a fifth of a 960-tall panel (2× = 704). The
+  default rule lives GDScript-side in `steamworks.gd`: keep integer while the bar is under
+  `STRETCH_BAR` (10%) of the panel height, otherwise set the root window's
+  `content_scale_stretch` to `FRACTIONAL`. That property is the knob, not `content_scale_factor` —
+  under integer scaling the engine floors the factor and uses it only as a divisor of the render
+  resolution, so a fractional factor written there is rounded back to the same bars. The pack
+  carries no `display/window/stretch/aspect`, so the engine's default `keep` governs: fractional
+  fills the height and leaves the aspect's own pillarbox (198px each side at 2142×960), which no
+  scale mode removes. Both answers print as `MMonoPad stretch:` at first frame and on any resize
+  — a launch normally prints it twice, because the window's first measure on Android predates the
+  cutout and inset settle (2282×943 on the Saga, 137px short of the panel) and the fit follows the
+  size it is given; the correction lands tens of milliseconds later, while the game is still
+  fading in, so the last line is the one that describes the panel. Waiting a frame for the size to
+  repeat does not help: the pre-settle measure survives several frames.
+  Both were measured twice: on the 4.6.3 engine in a harness project (`y 12..1067` against
+  `y 0..959`), and on the Saga, where a screenshot shows 12px of black above and below the game at
+  the panel's own 1080 and none at all once the fit goes fractional. `adb shell wm size 960x2142`,
+  reset afterwards with `wm size reset`, reproduces the short panel on any 1080-tall device
+  without borrowing a Pixel. The forced answer reaches GDScript through
+  `MMonoPadState.stretchMode()` (1 integer, 2 fractional, 0 unset) because a system property is
+  invisible to the engine.
 
 Deeper instrumentation is a checkout away, not a rewrite: an earlier revision of this
 tree (`git log -S "pad trace"`) still has `pad trace`, `MMonoPad joy:` and
