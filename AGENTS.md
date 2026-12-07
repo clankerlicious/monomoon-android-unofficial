@@ -56,6 +56,14 @@ CRC-32 (`unzip -v … | awk '{print $1,$7,$8}' | sort`), not by digest.
 
 Version comes from `VERSION`; the build stamps `versionName` and a derived
 `versionCode` (`0.1.0` → 100, `1.0.0` → 10000) because the template ships none.
+**Every change bumps `VERSION`** — behaviour, overlay layout, a patched script, a
+doc line a player would notice — in the same commit as the change, because the
+installed number is the only thing a reporter and a support thread have to agree
+on, and a fix that lands under a version somebody already installed cannot be
+told apart from the build it replaced. Patch digit by default; minor when a
+release adds a control or a capability. The APK is then rebuilt from the bumped
+`VERSION` (a re-tag of an already-published number is not a release) and copied to
+the release directory above, replacing nothing that is already there.
 
 ## Commands
 
@@ -371,3 +379,20 @@ not continuously.
 - Screenshots prove layout, not input: the overlay draws only in the modes the
   stored option allows.
 - Position-derived axis numbers: never assume `TRIGGER_RIGHT` is a trigger.
+- `adb shell input tap` speaks **screen** pixels, but the game window is inset
+  by the display cutout (118px on the Saga's 2400x1080), so a left-anchored
+  control sits at `inset + dp*density`: the 28dp RT circle reads as x=268 there,
+  not the 150 a zero origin implies. Right-anchored controls measure from the
+  true right edge, so a forgotten inset makes the left half of the overlay look
+  dead while the right half presses fine.
+- Drive the title and settings screens with taps: they take the mouse, and an
+  injected `input keyevent` never reaches them. The overlay's own presses do
+  reach the game, which is the reliable way in — the D-pad arms move the pause
+  menu's focus because they send W/A/S/D.
+- What one press of B (Escape) does, each seen on the 1.0.33 intro: opens the
+  pause menu, closes it again, and cancels a confirmation dialog over it.
+  Holding it through the opening narration ends the narration, and the game
+  draws its own "Hold [B] to skip" prompt there, so the overlay's label is the
+  game's wording and not an invention. Inventory (LT, right mouse) has no panel
+  to show at the bench beat the intro leaves the player on, because nothing has
+  been collected yet; test it further into the story or the press will look lost.
