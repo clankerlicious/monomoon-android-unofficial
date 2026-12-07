@@ -179,7 +179,12 @@ public final class PckPatch {
 					if (sb.length() > 0) sb.setLength(sb.length() - 1);
 					data = sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
 				} else {
-					data = Files.readAllBytes(Path.of(dataFile));
+					// Paths.get, never Path.of: of() is API 34+ and the
+					// compile-time android.jar is newer than a phone may be,
+					// so this was a NoSuchMethodError that killed every install
+					// on Android 13 / API 33. Paths.get is API 26, like the rest
+					// of java.nio.file used here.
+					data = Files.readAllBytes(Paths.get(dataFile));
 				}
 				payloads[i] = data;
 			}
@@ -321,7 +326,7 @@ public final class PckPatch {
 				int eq = specs[i].indexOf('=');
 				if (eq < 0) throw new IOException("bad spec: " + specs[i]);
 				targets[i] = specs[i].substring(eq + 1);
-				payloads[i] = Files.readAllBytes(Path.of(specs[i].substring(0, eq)));
+				payloads[i] = Files.readAllBytes(Paths.get(specs[i].substring(0, eq)));
 			}
 
 			// Slots are assigned in directory order and the payloads are written in
