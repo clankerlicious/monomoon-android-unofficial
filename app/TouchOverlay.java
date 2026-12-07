@@ -63,8 +63,16 @@ import android.view.View;
  * with a controller or a face-down thumb - and RT, which owns the top-left
  * corner because the glow needs a held button that a drag on empty glass cannot
  * be, and one place to reach for it is worth more than gamepad-accurate
- * placement. ✕, the pointer arrow and the two corner toggles each remember where
- * the player left them, and come back that way next launch.
+ * placement. The title screen carries one more control, a pencil in the bottom-left corner,
+ * and the world does not: it opens the layout editor, where the game goes behind a scrim, a
+ * sentence says what to do, and every control the thumb plays with can be dragged anywhere on
+ * the screen. The overlay's own buttons - ✕, the pointer arrow, the stick's toggle, the pencil
+ * itself - are not movable, because they are how the editor is left and how a player gets the
+ * overlay back; the cross moves as one piece, since four arms anchored separately drag into a
+ * cross with an arm missing. The pencil is a floppy while editing: press it to leave with the
+ * arrangement kept, hold it to put everything back where this build anchors it. Moved controls
+ * remember where the player left them and come back that way next launch, and the automatic
+ * corner Jump used to slide into is dropped for anything placed by hand.
  *
  * A plugged-in mouse is not this view's business and is handed to the engine —
  * see onTouchEvent — because Moon Interact needs a *held* button and the engine
@@ -101,7 +109,8 @@ public class TouchOverlay extends View {
 	}
 
 	private static final int KEY = 0, WHEEL = 1, TOGGLE = 2, RSTICK = 3,
-		CLICK = 4, HOLD = 5, TOUCHTOGGLE = 6, STICKTOGGLE = 7, DPAD = 8;
+		CLICK = 4, HOLD = 5, TOUCHTOGGLE = 6, STICKTOGGLE = 7, DPAD = 8,
+		EDITTOGGLE = 9;
 
 	/**
 	 * Right-stick travel at full deflection, in overlay px per second of engine
@@ -113,6 +122,8 @@ public class TouchOverlay extends View {
 	private static final float NO_MARGIN = -1f;
 	/** A pointer over empty space: aim (and maybe click on release). */
 	private static final int AIM = -2, NONE = -1;
+	/** A pointer in the layout editor, moving a control rather than pressing one. */
+	private static final int MOVE = -3;
 
 	/** The three overlay states ✕ cycles through. */
 	private static final int UI_FULL = 0, UI_MINIMAL = 1, UI_X_ONLY = 2;
@@ -126,7 +137,17 @@ public class TouchOverlay extends View {
 		final String label;
 		final int kind, keyCode, mouseButton;
 		final float wheelDy, sizeDp, textDp;
-		final float mL, mT, mR, mB;      // dp from the anchored edges
+		/**
+		 * dp from the anchored edges, and the player's own numbers once {@link #pinned}:
+		 * the layout editor writes these and nothing else does.
+		 */
+		float mL, mT, mR, mB;
+		/** Where this build anchors it, which is what a reset goes back to. */
+		float dL, dT, dR, dB, dAltMR;
+		/** The name its saved offset is filed under: the label, or one shared by a group. */
+		String posKey;
+		/** The player moved it, so its margins are theirs and the automatic corner is not. */
+		boolean pinned;
 		int showIn = IN_FULL;            // overlay states this control is up in
 		float hitScale = 1.2f;           // touch radius past the drawn edge
 		float altMR = NO_MARGIN;         // mR used once the aim stick is put away
@@ -179,6 +200,16 @@ public class TouchOverlay extends View {
 	private Control touchToggle;
 	/** The aim stick and the control that puts it away. */
 	private Control aimStick, aimStickToggle;
+	/** The layout editor's door: a pencil on the title screen, a floppy while editing. */
+	private Control editToggle;
+	/** What the engine half says the game is showing; the editor's door depends on it. */
+	private boolean menuShowing;
+	/** True between the pencil and the floppy: drags place controls instead of playing. */
+	private boolean editing;
+	/** The press of the save button that has already become a reset. */
+	private boolean saveFired;
+	/** How long a press of the save button must be held to be a reset. */
+	private long longPressMs;
 	/**
 	 * The D-pad's invisible hub. Four separate circles leave the middle of the
 	 * cross nobody's, so a thumb landing there would fall through to a
@@ -203,6 +234,8 @@ public class TouchOverlay extends View {
 	private final float[] lastX = new float[10];
 	private final float[] lastY = new float[10];
 	private final float[] travel = new float[10];
+	/** Per pointer: the control a MOVE pointer is carrying, or -1. */
+	private final int[] drag = new int[10];
 	private static final float SLOP = 18f;
 
 	private final Paint face = new Paint();
@@ -212,13 +245,31 @@ public class TouchOverlay extends View {
 	private final Paint base = new Paint();
 	private final Paint knob = new Paint();
 	private final Paint stickLabel = new Paint();
+	/** The layout editor's veil over the game, and the words on it. */
+	private final Paint scrim = new Paint();
+	private final Paint hint = new Paint();
+	private final Paint hintShadow = new Paint();
+	/** Stroked ink for the glyphs no device font carries in monochrome: pencil, floppy. */
+	private final Paint glyph = new Paint();
 	private float aimX, aimY;             // where the pointer aim last was, for RT
 	private float vw, vh;
 
 	public TouchOverlay(Context ctx, MouseSink sink) {
 		super(ctx);
 		this.sink = sink;
-		for (int i = 0; i < ids.length; i++) ids[i] = -1;
+		for (int i = 0; i < ids.length; i++) { ids[i] = -1; drag[i] = -1; }
+		// The reset's long press, on the platform's own timeout so it matches what every other
+		// press-and-hold on the device means and is not tuned to one thumb's impatience.
+		longPressMs = android.view.ViewConfiguration.get(getContext())
+			.getLongPressTimeout();
+		saveHold = new Runnable() {
+			@Override public void run() {
+				saveFired = true;
+				// Only ever while the editor is open: a long press of the pencil that quietly
+				// rearranged the overlay would read as a broken button, not as a reset.
+				if (editing) resetLayout();
+			}
+		};
 		loadUi();                      // before layout(): the aim stick's state
 		                               // decides where Jump sits
 
@@ -313,16 +364,32 @@ public class TouchOverlay extends View {
 			// corner whether or not the rest of the cluster is up.
 			show(PINNED, new Control("RT", HOLD, 0, 0, 62, 14,
 				MARGIN, MARGIN, NO_MARGIN, NO_MARGIN)),
+			// The layout editor's door, and the one control here that comes and goes with what
+			// the game is showing: the title screen has it and the world does not, because
+			// arranging a control cluster is not something to stumble into mid-level. It takes
+			// the bottom-left corner, the one pocket the thumb clusters leave free, and draws a
+			// pencil rather than typing one - the same reason the pointer arrow is drawn.
+			hit(1.5f, show(PINNED, new Control("", EDITTOGGLE, 0, 0, 32, 13,
+				MARGIN, NO_MARGIN, NO_MARGIN, MARGIN))),
 		};
 		toggle = controls[0];
 		for (Control c : controls) {
+			// The build's own numbers, taken before a saved layout or a drag has anything to
+			// say: a reset goes back to these, and a saved position is an offset from them, so
+			// moving a control in this file moves everyone's too.
+			c.dL = c.mL; c.dT = c.mT; c.dR = c.mR; c.dB = c.mB;
+			c.posKey = c.label;
 			if (c.kind == TOUCHTOGGLE) touchToggle = c;
 			else if (c.kind == RSTICK) aimStick = c;
 			else if (c.kind == STICKTOGGLE) aimStickToggle = c;
-			else if (c.kind == DPAD) dpad[dpadCount++] = c;
+			else if (c.kind == EDITTOGGLE) editToggle = c;
+			else if (c.kind == DPAD) { dpad[dpadCount++] = c; c.posKey = POS_DPAD; }
 			// Jump slides into the aim stick's corner once the stick is away.
 			else if (c.kind == KEY && c.keyCode == KeyEvent.KEYCODE_SPACE) c.altMR = 96;
 		}
+		// altMR is only settled by the pass above, so its default comes after it.
+		for (Control c : controls) c.dAltMR = c.altMR;
+		loadPositions();                 // where the player left each control
 
 		face.setAntiAlias(true);
 		face.setColor(ink(Color.parseColor("#22FFFFFF")));
@@ -344,6 +411,21 @@ public class TouchOverlay extends View {
 		text.setColor(ink(Color.WHITE));
 		text.setTypeface(Typeface.DEFAULT_BOLD);
 		text.setTextAlign(Paint.Align.CENTER);
+		// The editor's veil sits between the game and its controls, so it dims the picture
+		// and not the thing being arranged. Its words go through at full strength for the
+		// same reason: DIM ink over a dimmed scene is a hint nobody reads.
+		scrim.setColor(0x99000000);
+		hint.setAntiAlias(true);
+		hint.setTypeface(Typeface.DEFAULT_BOLD);
+		hint.setTextAlign(Paint.Align.CENTER);
+		hint.setColor(Color.WHITE);
+		hintShadow.set(hint);
+		hintShadow.setColor(0xB3000000);
+		glyph.setAntiAlias(true);
+		glyph.setStyle(Paint.Style.STROKE);
+		glyph.setStrokeJoin(Paint.Join.ROUND);
+		glyph.setStrokeCap(Paint.Cap.ROUND);
+		glyph.setColor(ink(Color.WHITE));
 	}
 
 	/** Which overlay states a control is up in; the full cluster by default. */
@@ -353,14 +435,15 @@ public class TouchOverlay extends View {
 	}
 
 	/**
-	 * Is this control on screen right now? Two things take one away: the overlay
-	 * state ✕ cycles and the aim stick being put away. Everything that draws,
-	 * hit-tests or releases a control asks this one question, so a control cannot
-	 * come back to life in a state that stopped showing it.
+	 * Is this control on screen right now? Three things take one away: the overlay state ✕
+	 * cycles, the aim stick being put away, and - for the editor's door - the game not being
+	 * on its title screen. Everything that draws, hit-tests or releases a control asks this one
+	 * question, so a control cannot come back to life in a state that stopped showing it.
 	 */
 	private boolean up(Control c) {
 		if ((c.showIn & (1 << uiMode)) == 0) return false;
 		if (c.kind == RSTICK) return !aimStickHidden;
+		if (c.kind == EDITTOGGLE) return menuShowing;
 		return true;
 	}
 
@@ -370,7 +453,9 @@ public class TouchOverlay extends View {
 	public static final String PREFS = "controls";
 	private static final String TAG = "MMonoLaunch";
 	private static final String K_MODE = "ui_mode", K_TOUCH_AIM = "touch_aim",
-		K_AIM_STICK = "aim_stick";
+		K_AIM_STICK = "aim_stick", K_POS = "control_pos";
+	/** The four D-pad arms share one saved offset; see {@link #groupOf}. */
+	private static final String POS_DPAD = "dpad";
 
 	private android.content.SharedPreferences prefs() {
 		return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -410,8 +495,185 @@ public class TouchOverlay extends View {
 		if (!uiDirty) return;
 		uiDirty = false;
 		prefs().edit().putInt(K_MODE, uiMode).putBoolean(K_TOUCH_AIM, touchAim)
-			.putBoolean(K_AIM_STICK, aimStickHidden).apply();
+			.putBoolean(K_AIM_STICK, aimStickHidden)
+			.putString(K_POS, positions()).apply();
 		Log.d(TAG, "control options written");
+	}
+
+	// ---- the layout editor -------------------------------------------
+
+	/**
+	 * What the editor says, in one sentence: what a drag does and where the way back to the
+	 * build's own arrangement is. The button it names is {@link #editToggle}, which is a
+	 * pencil until editing starts and a floppy once it has.
+	 */
+	private static final String EDIT_HINT =
+		"Drag controls to move! Long press the save button to reset to defaults";
+
+	/** The long press that resets, armed when the save button goes down. */
+	private Runnable saveHold;
+
+	/**
+	 * What the engine half says the game is showing. The editor's door exists on the title
+	 * screen only: a pencil in the world is a control to mis-press at the wrong moment, and
+	 * arranging a cluster is not a mid-level decision. Leaving the title screen with the
+	 * editor still open closes it and keeps what was moved, rather than leaving a veil over
+	 * the game the player just started.
+	 */
+	void setMenuShowing(boolean showing) {
+		if (menuShowing == showing) return;
+		menuShowing = showing;
+		if (!showing && editing) exitEdit();
+		invalidate();
+	}
+
+	private void enterEdit() {
+		editing = true;
+		// Everything has to be on screen to be arranged, so editing lifts the overlay out of
+		// its two reduced states rather than editing half a cluster.
+		if (uiMode != UI_FULL) { uiMode = UI_FULL; saveUi(); }
+		invalidate();
+	}
+
+	/** Leaving the editor is saving: the offsets are already in the fields. */
+	private void exitEdit() {
+		if (!editing) return;
+		editing = false;
+		flushUi();
+		invalidate();
+	}
+
+	/**
+	 * Back to where this build anchors everything, saved offsets included - or the next launch
+	 * restores the arrangement and the button reads as one that did nothing until a restart.
+	 */
+	private void resetLayout() {
+		for (Control c : controls) {
+			c.mL = c.dL; c.mT = c.dT; c.mR = c.dR; c.mB = c.dB;
+			c.altMR = c.dAltMR;
+			c.pinned = false;
+		}
+		saveUi();
+		flushUi();
+		layout();
+		invalidate();
+	}
+
+	/** The overlay's own buttons arrange the overlay; only a game control can be placed. */
+	private static boolean movable(Control c) {
+		return c.kind != TOGGLE && c.kind != TOUCHTOGGLE && c.kind != STICKTOGGLE
+			&& c.kind != EDITTOGGLE;
+	}
+
+	// Reused so a drag allocates nothing per move event, which arrives every frame per finger.
+	private final Control[] single = new Control[1];
+
+	/**
+	 * What one finger carries. The cross is the one group: four arms anchored separately drag
+	 * out into a cross with one arm missing, and layout() averages the four to find the hub
+	 * that makes the middle of the cross pressable, so moving one mis-aims the centre as well
+	 * as moving the arm. Any arm carries all four.
+	 */
+	private Control[] groupOf(Control c) {
+		if (c.kind == DPAD) return dpad;
+		single[0] = c;
+		return single;
+	}
+
+	/**
+	 * Turn the position on screen into margins, so the control is where the player put it and
+	 * not where the build said. Pinning drops the automatic corner too: Jump slides into the
+	 * aim stick's space when the stick is put away, and a control placed by hand should not
+	 * then move because of something the player is not doing.
+	 */
+	private void pin(Control c) {
+		if (c.pinned) return;
+		c.pinned = true;
+		c.altMR = NO_MARGIN;
+		if (c.mL != NO_MARGIN) c.mL = undp(c.cx - c.r);
+		else c.mR = undp(vw - c.r - c.cx);
+		if (c.mT != NO_MARGIN) c.mT = undp(c.cy - c.r);
+		else c.mB = undp(vh - c.r - c.cy);
+	}
+
+	/**
+	 * Slide a control - or the whole cross - by a finger's travel in overlay px. The group is
+	 * clamped by its tightest member, so it cannot be dragged into a wall one arm at a time
+	 * and end up further apart than it started.
+	 */
+	private void moveBy(Control lead, float dx, float dy) {
+		Control[] group = groupOf(lead);
+		int n = lead.kind == DPAD ? dpadCount : 1;
+		for (int i = 0; i < n; i++) pin(group[i]);
+		for (int i = 0; i < n; i++) {
+			Control c = group[i];
+			dx = Math.max(c.r - c.cx, Math.min(dx, vw - c.r - c.cx));
+			dy = Math.max(c.r - c.cy, Math.min(dy, vh - c.r - c.cy));
+		}
+		for (int i = 0; i < n; i++) {
+			Control c = group[i];
+			if (c.mL != NO_MARGIN) c.mL += undp(dx); else c.mR -= undp(dx);
+			if (c.mT != NO_MARGIN) c.mT += undp(dy); else c.mB -= undp(dy);
+		}
+		saveUi();                        // the arrangement changed; flushUi() writes it on lift
+		layout();
+	}
+
+	/** Overlay px back to dp, so a drag lands in the unit the margins are kept in. */
+	private float undp(float px) {
+		return px / getResources().getDisplayMetrics().density;
+	}
+
+	/**
+	 * The arrangement as `name:dx,dy` per moved control, in dp from where this build anchors
+	 * it. Offsets rather than places because that survives a change of default: move a control
+	 * in this file and everyone's moves with it. Appearing here is what makes a control
+	 * pinned on the next launch; absent means the build's own place.
+	 */
+	private String positions() {
+		StringBuilder sb = new StringBuilder();
+		for (Control c : controls) {
+			if (!movable(c) || !c.pinned) continue;
+			if (sb.length() > 0) sb.append(';');
+			sb.append(c.posKey).append(':')
+				.append(fmt(c.mL != NO_MARGIN ? c.mL - c.dL : c.dR - c.mR)).append(',')
+				.append(fmt(c.mT != NO_MARGIN ? c.mT - c.dT : c.dB - c.mB));
+		}
+		return sb.toString();
+	}
+
+	private static String fmt(float dp) {
+		return String.valueOf(Math.round(dp * 10) / 10f);
+	}
+
+	/** Reads {@link #positions()} back. Runs before the first layout, like the other options. */
+	private void loadPositions() {
+		String saved = prefs().getString(K_POS, null);
+		if (saved == null || saved.isEmpty()) return;
+		for (String entry : saved.split(";")) {
+			int colon = entry.indexOf(':');
+			String[] xy = colon <= 0 ? new String[0]
+				: entry.substring(colon + 1).split(",");
+			if (xy.length != 2) continue;
+			try {
+				applyOffset(entry.substring(0, colon),
+					Float.parseFloat(xy[0]), Float.parseFloat(xy[1]));
+			} catch (NumberFormatException junk) {
+				// The file is a preference: one unreadable entry costs that control its
+				// placement, which is what an absent entry costs anyway. Not a crash.
+				Log.w(TAG, "unreadable control position: " + entry);
+			}
+		}
+	}
+
+	private void applyOffset(String key, float dx, float dy) {
+		for (Control c : controls) {
+			if (!key.equals(c.posKey) || !movable(c)) continue;
+			c.pinned = true;
+			c.altMR = NO_MARGIN;             // the saved place beats the automatic corner
+			if (c.mL != NO_MARGIN) c.mL = c.dL + dx; else c.mR = c.dR - dx;
+			if (c.mT != NO_MARGIN) c.mT = c.dT + dy; else c.mB = c.dB - dy;
+		}
 	}
 
 	/**
@@ -464,8 +726,12 @@ public class TouchOverlay extends View {
 
 	@Override
 	protected void onDraw(Canvas cv) {
+		// Under the controls, over the game: the player arranges the cluster against a scene
+		// they are not looking at, and needs to see exactly which control they are holding.
+		if (editing) cv.drawRect(0, 0, vw, vh, scrim);
 		for (Control c : controls) {
-			if (c.kind == TOGGLE || c.kind == TOUCHTOGGLE || c.kind == STICKTOGGLE)
+			if (c.kind == TOGGLE || c.kind == TOUCHTOGGLE || c.kind == STICKTOGGLE
+					|| c.kind == EDITTOGGLE)
 				continue;
 			if (!up(c)) continue;
 			if (c.kind == RSTICK) {
@@ -500,6 +766,14 @@ public class TouchOverlay extends View {
 		if (up(aimStickToggle)) {       // with the cluster down the stick is gone
 			drawControl(cv, aimStickToggle, aimStickHidden ? "◌" : "◎");
 		}
+		if (up(editToggle)) {           // title screen only; see setMenuShowing
+			drawControl(cv, editToggle, "");
+			if (editing) drawFloppy(cv, editToggle);
+			else drawPencil(cv, editToggle);
+		}
+		// Over everything, including the controls: the sentence is about them, and a control
+		// parked under it should still be readable through the words rather than the reverse.
+		if (editing) drawHint(cv);
 	}
 
 	private void drawControl(Canvas cv, Control c, String label) {
@@ -530,6 +804,71 @@ public class TouchOverlay extends View {
 		p.lineTo(x + s * 0.50f, y + s * 0.52f);      // right edge
 		p.close();
 		cv.drawPath(p, text);
+	}
+
+	/**
+	 * The save button's face. A floppy is what reads as "keep this", and it is drawn rather
+	 * than typed for the same reason the pointer arrow is: the device's only floppy is a colour
+	 * bitmap, which comes out a dark blob beside white ink. Chamfered corner, shutter, label.
+	 */
+	private void drawFloppy(Canvas cv, Control c) {
+		float s = c.r * 1.02f, x = c.cx - s / 2f, y = c.cy - s / 2f;
+		glyph.setStrokeWidth(dp(2f));
+		Path body = new Path();
+		body.moveTo(x, y);
+		body.lineTo(x + s * 0.72f, y);
+		body.lineTo(x + s, y + s * 0.28f);
+		body.lineTo(x + s, y + s);
+		body.lineTo(x, y + s);
+		body.close();
+		cv.drawPath(body, glyph);
+		cv.drawRect(x + s * 0.26f, y + s * 0.05f, x + s * 0.64f, y + s * 0.36f, glyph);
+		cv.drawRect(x + s * 0.17f, y + s * 0.5f, x + s * 0.83f, y + s * 0.95f, glyph);
+	}
+
+	/**
+	 * The editor's door while it is shut: a pencil, cut from a single thick stroke and a filled
+	 * point, which stays legible at the 32dp the corner toggles are drawn at.
+	 */
+	private void drawPencil(Canvas cv, Control c) {
+		float s = c.r * 0.72f;
+		float x0 = c.cx - s * 0.58f, y0 = c.cy + s * 0.58f;   // the point
+		float x1 = c.cx + s * 0.58f, y1 = c.cy - s * 0.58f;   // the eraser
+		glyph.setStrokeWidth(s * 0.3f);
+		cv.drawLine(x0 + s * 0.2f, y0 - s * 0.2f, x1, y1, glyph);
+		Path tip = new Path();
+		tip.moveTo(x0 - s * 0.16f, y0 + s * 0.16f);
+		tip.lineTo(x0 + s * 0.36f, y0 - s * 0.04f);
+		tip.lineTo(x0 + s * 0.04f, y0 - s * 0.36f);
+		tip.close();
+		cv.drawPath(tip, text);
+	}
+
+	/**
+	 * The editor's one sentence, centred and wrapped to the screen in the middle, where nothing
+	 * on the title screen or in the cluster claims to be. Drawn twice - a dark copy under a
+	 * white one - because a scrim is not enough contrast to trust on every scene behind it.
+	 */
+	private void drawHint(Canvas cv) {
+		hint.setTextSize(dp(15f));
+		hintShadow.setTextSize(dp(15f));
+		String line = EDIT_HINT, rest = "";
+		float max = vw * 0.86f;
+		if (hint.measureText(line) > max) {
+			int at = line.lastIndexOf(' ', line.length() / 2);
+			if (at > 0) {
+				rest = line.substring(at + 1);
+				line = line.substring(0, at);
+			}
+		}
+		Paint.FontMetrics fm = hint.getFontMetrics();
+		float lead = fm.descent - fm.ascent;
+		float base = vh / 2f - (rest.isEmpty() ? 0f : lead / 2f);
+		cv.drawText(line, vw / 2f, base + dp(1.5f), hintShadow);
+		cv.drawText(line, vw / 2f, base, hint);
+		if (rest.isEmpty()) return;
+		cv.drawText(rest, vw / 2f, base + lead + dp(1.5f), hintShadow);
+		cv.drawText(rest, vw / 2f, base + lead, hint);
 	}
 
 	// ---- touch routing ------------------------------------------------
@@ -570,6 +909,13 @@ public class TouchOverlay extends View {
 					int s = find(e.getPointerId(i));
 					if (s < 0) continue;
 					if (slots[s] == AIM) { aim(s, x, y); continue; }
+					if (slots[s] == MOVE) {
+						if (drag[s] >= 0) moveBy(controls[drag[s]], x - lastX[s], y - lastY[s]);
+						lastX[s] = x;
+						lastY[s] = y;
+						invalidate();
+						continue;
+					}
 					Control held = controls[slots[s]];
 					if (held.pointer != e.getPointerId(i)) continue;
 					if (held.kind == RSTICK) trackAimStick(held, x, y);
@@ -599,7 +945,25 @@ public class TouchOverlay extends View {
 		int prev = slots[s];
 		if (prev >= 0 && prev != NONE) release(controls[prev], id);
 		Control hit = hitAt(x, y);
+		// In the editor a control is picked up, not pressed: a thumb that lands on Jump is
+		// placing Jump, and the game must not hear about it. Empty glass does nothing at all -
+		// no aim, and no click on lift - because the player is arranging the overlay over a
+		// live scene, and a stray Moon Interact or menu click is the one thing they cannot see
+		// happening behind the scrim.
+		if (editing && hit != null && movable(hit)) {
+			slots[s] = MOVE;
+			drag[s] = indexOf(hit);
+			lastX[s] = x;
+			lastY[s] = y;
+			hit.active = true;
+			invalidate();
+			return;
+		}
 		if (hit == null) {
+			if (editing) {
+				slots[s] = NONE;
+				return;
+			}
 			slots[s] = AIM;
 			lastX[s] = clampX(x);
 			lastY[s] = clampY(y);
@@ -612,11 +976,26 @@ public class TouchOverlay extends View {
 		switch (hit.kind) {
 			case TOGGLE:
 				hit.active = true;
-				uiMode = (uiMode + 1) % 3;
-				saveUi();
-				// Anything held under controls that just went away must let go:
-				// a key left down walks the character into a wall forever.
-				if (uiMode != UI_FULL) resetTransient();
+				// Hiding the cluster while it is being arranged would leave the editor with
+				// nothing in it, so ✕ steps out of its cycle and closes the editor instead.
+				if (editing) exitEdit();
+				else {
+					uiMode = (uiMode + 1) % 3;
+					saveUi();
+					// Anything held under controls that just went away must let go:
+					// a key left down walks the character into a wall forever.
+					if (uiMode != UI_FULL) resetTransient();
+				}
+				break;
+			case EDITTOGGLE:
+				// Armed rather than acted on: held past the long-press timeout this is the reset
+				// the editor's own sentence names, and a lift before that is the tap that opens
+				// or closes it. Deciding on the lift is what lets one button be a door and a
+				// reset, and it costs nothing a thumb can notice.
+				hit.active = true;
+				saveFired = false;
+				removeCallbacks(saveHold);
+				postDelayed(saveHold, longPressMs);
 				break;
 			case TOUCHTOGGLE:
 				hit.active = true;
@@ -664,13 +1043,23 @@ public class TouchOverlay extends View {
 		ids[s] = -1;
 		slots[s] = NONE;
 		if (slot == AIM) {
-			if (touchAim && travel[s] <= SLOP) {   // a tap is Moon Interact
+			if (!editing && touchAim && travel[s] <= SLOP) {   // a tap is Moon Interact
 				sink.sendClick(lastX[s], lastY[s],
 					MotionEvent.BUTTON_PRIMARY);
 			}
 			return;
 		}
 		if (slot == NONE) return;
+		if (slot == MOVE) {
+			// The placement is already in the margins, so a lifted finger is a finished
+			// decision worth a write: this is the last moment the player is certain about
+			// where a control sits.
+			if (drag[s] >= 0) controls[drag[s]].active = false;
+			drag[s] = -1;
+			flushUi();
+			invalidate();
+			return;
+		}
 		release(controls[slot], id);
 		invalidate();
 	}
@@ -681,6 +1070,16 @@ public class TouchOverlay extends View {
 			case TOGGLE:
 			case STICKTOGGLE:
 				c.active = false;
+				break;
+			case EDITTOGGLE:
+				c.active = false;
+				removeCallbacks(saveHold);
+				// A lift before the timer is the tap: open the editor, or shut it and keep what
+				// was moved. If the timer won, the reset already happened under the finger and
+				// the lift must not undo it by leaving the editor on the way out.
+				if (saveFired) saveFired = false;
+				else if (editing) exitEdit();
+				else enterEdit();
 				break;
 			case KEY:
 			case DPAD:
@@ -733,7 +1132,8 @@ public class TouchOverlay extends View {
 		Control t = toggleAt(x, y);
 		if (t != null) return t;
 		for (Control c : controls) {
-			if (c.kind == TOGGLE || c.kind == TOUCHTOGGLE || c.kind == STICKTOGGLE)
+			if (c.kind == TOGGLE || c.kind == TOUCHTOGGLE || c.kind == STICKTOGGLE
+					|| c.kind == EDITTOGGLE)
 				continue;
 			if (!up(c)) continue;
 			if (inside(c, x, y)) return c;
@@ -742,14 +1142,16 @@ public class TouchOverlay extends View {
 	}
 
 	/**
-	 * The three controls that operate the overlay rather than the game. Also what
+	 * The controls that operate the overlay rather than the game. Also what
 	 * a mouse is still allowed to press, so the overlay can be hidden without
-	 * touching the screen.
+	 * touching the screen. Each answers only in the states that draw it, which for
+	 * the editor's door means the title screen and nowhere else.
 	 */
 	private Control toggleAt(float x, float y) {
 		if (inside(toggle, x, y)) return toggle;          // up in every state
 		if (up(touchToggle) && inside(touchToggle, x, y)) return touchToggle;
 		if (up(aimStickToggle) && inside(aimStickToggle, x, y)) return aimStickToggle;
+		if (up(editToggle) && inside(editToggle, x, y)) return editToggle;
 		return null;
 	}
 
@@ -812,14 +1214,15 @@ public class TouchOverlay extends View {
 		aimX = cx;
 		aimY = cy;
 		travel[s] += Math.abs(dx) + Math.abs(dy);
-		if (!touchAim) return;
+		if (editing || !touchAim) return;   // arranging the overlay is not aiming the moon
 		if (dx != 0f || dy != 0f) sink.sendRelative(dx, dy);
 	}
 
 	/** Release keys and repeats for controls that just disappeared. */
 	private void resetTransient() {
 		for (int s = 0; s < ids.length; s++) {
-			if (ids[s] >= 0 && slots[s] >= 0 && controls[slots[s]].kind != TOGGLE) {
+			if (ids[s] >= 0 && slots[s] >= 0 && controls[slots[s]].kind != TOGGLE
+					&& controls[slots[s]].kind != EDITTOGGLE) {
 				Control under = controls[slots[s]];
 				slots[s] = AIM;         // the finger keeps aiming from here
 				lastX[s] = clampX(under.cx);
@@ -862,6 +1265,13 @@ public class TouchOverlay extends View {
 	void releaseHeld() {
 		for (int s = 0; s < ids.length; s++) {
 			if (ids[s] < 0 || slots[s] < 0) continue;
+			// A dragged control holds nothing the game could keep: no key, no button, no
+			// stream - and its slot is not a control index, so it must not be read as one.
+			if (slots[s] == MOVE) {
+				if (drag[s] >= 0) controls[drag[s]].active = false;
+				drag[s] = -1;
+				continue;
+			}
 			release(controls[slots[s]], ids[s]);
 		}
 		// `release` only lets go of a live gesture, so anything still claimed after the

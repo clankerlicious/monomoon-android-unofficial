@@ -164,6 +164,39 @@ never copied. A current pack costs one directory read.
   Cost: a toggle changed since the last save is lost only if the process dies
   without a pause.
 
+## Laying the controls out by hand
+
+The title screen carries a pencil in the bottom-left corner. Pressing it dims the game behind a
+scrim, prints one sentence, and lets a thumb drag any game control anywhere; the pencil becomes a
+floppy - press to leave with the arrangement kept, hold it (the platform's own long-press timeout)
+to put everything back where this build anchors it. What cost measurement:
+
+- **Only the engine can tell that the screen is a title screen.** The overlay is a `View` glued
+  over one opaque Godot surface; GDScript is the half with a scene tree. So `steamworks.gd` looks
+  for a node carrying the `main_menu.gd` script - a script path rather than a node name, because a
+  name is whatever an author called a thing and the script is what makes the thing what it is -
+  depth-capped at 4 nodes and re-examined at most every 250 ms, marked stale by `tree_changed`
+  because the game swaps menus by adding and removing nodes instead of changing scenes. The answer
+  crosses to Java through `MMonoPadState.menu()`, which `MMonoApp` hops onto the view's thread; a
+  listener registered late is told the current answer, so the overlay cannot miss a screen it
+  boots into. Verified on device: `MMonoPad title: false (scene=Intro)` then `true
+  (scene=MainMenu)`, and `false (scene=<none>)` once the slot chooser has replaced the menu - the
+  pencil is absent there and in the world, which is the spec, and Back brings it.
+- **The overlay's own buttons stay put**: ✕, the pointer arrow, the aim-stick toggle and the
+  pencil are how the editor is left and how a cluster that was hidden comes back, so dragging them
+  would trap the player. The cross moves as one piece because four arms anchored separately drag
+  into a cross with an arm missing; the existing four-control `group` is what `moveBy` shifts, so
+  drawing and hit testing stay the single code path they were.
+- **A drag has to mark the options dirty.** `flushUi()` writes only when `uiDirty` says something
+  changed, and every toggle sets it through `saveUi()`. A drag that moved margins without that call
+  looked flawless on the glass, wrote nothing, and the control was back in its corner after a
+  relaunch - the failure is invisible until the process dies. `moveBy` calls `saveUi()` and the
+  lift flushes, so a moved control survives a force-stop (measured: dragged to (567,449), still
+  there after `am force-stop` and a fresh start).
+- **A placed control drops the automatic corner** Jump used to slide into, because `pin()` records
+  the margin the player left it at and the anchoring code already consults that flag. The hold on
+  the floppy clears the flag for every control and writes the emptied option back.
+
 ## Trigger rest
 
 Moon Interact is a GUIDE binding on `JOY_AXIS_TRIGGER_RIGHT`, a
@@ -389,6 +422,11 @@ not continuously.
   injected `input keyevent` never reaches them. The overlay's own presses do
   reach the game, which is the reliable way in — the D-pad arms move the pause
   menu's focus because they send W/A/S/D.
+- A drag from adb is `input motionevent DOWN x y`, then `MOVE`, then `UP`: a
+  control follows the last MOVE live, so the screenshot says exactly where the
+  lift left it. `input keyevent` and `input tap` cannot express the hold that
+  either half of this feature needs — the overlay's long press on the floppy, or
+  a held Moon Interact.
 - What one press of B (Escape) does, each seen on the 1.0.33 intro: opens the
   pause menu, closes it again, and cancels a confirmation dialog over it.
   Holding it through the opening narration ends the narration, and the game

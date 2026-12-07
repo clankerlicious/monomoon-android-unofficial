@@ -20,7 +20,11 @@ package com.monomoon.droid;
  *       fit that {@code steamworks.gd} otherwise decides from the panel's size. It is here for
  *       the same reason as the pad switches - GDScript cannot see a system property - although
  *       what it settles is the picture, not the pad;</li>
- *   <li>{@link #holdPointer(int, boolean)} and {@link #pointerButtons()} are the port's book
+	 *   <li>{@link #menu(boolean)} and {@link #onTitleScreen()} say whether the game is sitting
+	 *       on its title screen, which the engine half works out and the overlay needs: the
+	 *       control-layout editor is entered from a button that belongs on that screen and
+	 *       nowhere else, and GDScript is the only side that can see a scene tree;</li>
+	 *   <li>{@link #holdPointer(int, boolean)} and {@link #pointerButtons()} are the port's book
  *       of the mouse buttons it injects for the touch overlay. MONOMOON's Moon Interact is a
  *       <em>held</em> button, so a press and a release are two events with a gap in between,
  *       and during that gap GUIDE's latch is the port's own doing and must not be mistaken
@@ -44,6 +48,13 @@ public final class MMonoPadState {
 	private static Boolean joymap;
 	private static Integer stretch;
 	private static int pointerButtons;
+	private static boolean menu;
+	private static TitleListener titleListener;
+
+	/** Hears about a title-screen arrival or departure, on the engine's thread. */
+	public interface TitleListener {
+		void titleScreen(boolean showing);
+	}
 
 	/**
 	 * Whether this run was started with {@code debug.monomoon.metrics} set. Read once, on
@@ -105,6 +116,38 @@ public final class MMonoPadState {
 			}
 			return stretch;
 		}
+	}
+
+	/**
+	 * What the engine half decided about the screen it is showing: {@code true} while the
+	 * game's title screen is up. Called from the engine's thread, on change only, by
+	 * {@code steamworks.gd}; {@link #setTitleListener} is how the overlay hears about it, and
+	 * a listener registered after the fact is told the current answer rather than left to
+	 * wonder until the next title screen.
+	 */
+	public static void menu(boolean showing) {
+		TitleListener l;
+		synchronized (lock) {
+			if (menu == showing) return;
+			menu = showing;
+			l = titleListener;
+		}
+		if (l != null) l.titleScreen(showing);
+	}
+
+	/** Whether the game says it is on its title screen right now. */
+	public static boolean onTitleScreen() {
+		synchronized (lock) { return menu; }
+	}
+
+	/** Who to tell when the title screen arrives or goes, or {@code null} for nobody. */
+	public static void setTitleListener(TitleListener l) {
+		boolean now;
+		synchronized (lock) {
+			titleListener = l;
+			now = menu;
+		}
+		if (l != null) l.titleScreen(now);
 	}
 
 	/**

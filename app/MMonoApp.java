@@ -71,6 +71,18 @@ public class MMonoApp extends com.godot.game.GodotApp {
 			addContentView(overlay, new FrameLayout.LayoutParams(
 				FrameLayout.LayoutParams.MATCH_PARENT,
 				FrameLayout.LayoutParams.MATCH_PARENT));
+			// The engine half is the only one that can see a scene tree, so it reports the
+			// screen it is showing (steamworks.gd -> MMonoPadState.menu) and the overlay keeps
+			// its layout editor behind a button that belongs on the title screen alone. The
+			// call arrives on the engine's thread; a view is only touched from its own.
+			MMonoPadState.setTitleListener(new MMonoPadState.TitleListener() {
+				@Override public void titleScreen(final boolean showing) {
+					if (overlay == null) return;
+					overlay.post(new Runnable() {
+						@Override public void run() { overlay.setMenuShowing(showing); }
+					});
+				}
+			});
 		}
 		watchPadDevices();
 		pulsePadRestAll();

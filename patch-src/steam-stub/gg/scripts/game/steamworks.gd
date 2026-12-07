@@ -305,7 +305,83 @@ func _process(_delta: float) -> void:
 	_release_phantom_inputs()
 	_release_stale_axes()
 	_report_trigger_rest()
+	_report_title()
 	_trace(Time.get_ticks_msec())
+
+
+## Which screen the player is looking at, as much as an Android view can be told.
+##
+## The control-layout editor is entered from a button that belongs on the title screen and
+## nowhere else, and this autoload is the only half of the port that can see a scene tree, so
+## the answer is settled here and pushed across `MMonoPadState.menu()` for the overlay to hear.
+##
+## "Title screen" means the game's own main menu is in the tree: `ui/meta/main_menu.gd` is the
+## script behind it, present while the menu is up and gone once the player is in the world. The
+## scan is depth-capped because the menu is a shallow child of the current scene and a level's
+## tile map is not - without the cap, the question would be answered by walking thousands of
+## nodes every time anything appeared on screen. It is also the reason the answer is a script
+## path rather than a node name: a name is whatever the scene author called a thing, and the
+## script is what makes the thing what it is.
+const MENU_SCRIPT := "main_menu.gd"
+const MENU_SCAN_DEPTH := 4
+const MENU_SCAN_MS := 250
+var _menu := false
+var _menu_stale := true
+var _menu_scanned_at := 0
+var _menu_said = null           # null until the first answer goes across
+
+
+func _ready() -> void:
+	# Any node appearing or vanishing can change the answer, and the game swaps its menus by
+	# adding and removing nodes rather than by changing scenes. Marked rather than scanned:
+	# this fires on every particle that spawns, and a bool is all it gets.
+	get_tree().tree_changed.connect(_tree_moved)
+
+
+func _tree_moved() -> void:
+	_menu_stale = true
+
+
+## Whether the main menu is on screen, cached between tree changes and re-examined at most
+## MENU_SCAN_MS apart, so a scene that churns cannot make every frame pay for a walk.
+func _title_screen() -> bool:
+	if not _menu_stale:
+		return _menu
+	var now := Time.get_ticks_msec()
+	if now - _menu_scanned_at < MENU_SCAN_MS:
+		return _menu
+	_menu_scanned_at = now
+	_menu_stale = false
+	_menu = _find_scripted(get_tree().current_scene, 0)
+	return _menu
+
+
+## Depth-first to MENU_SCAN_DEPTH for a node carrying the main menu's script.
+func _find_scripted(node, depth: int) -> bool:
+	if node == null or depth > MENU_SCAN_DEPTH:
+		return false
+	var s = node.get_script()
+	if s != null and String(s.resource_path).contains(MENU_SCRIPT):
+		return true
+	for child in node.get_children():
+		if _find_scripted(child, depth + 1):
+			return true
+	return false
+
+
+## Push the answer across when it changes, and say so in the log with the scene the engine
+## thinks it is running: the pairing is what turns a wrong guess about the menu into a line in
+## a field report rather than a button that never appears.
+func _report_title() -> void:
+	var showing := _title_screen()
+	if _menu_said == null or _menu_said != showing:
+		_menu_said = showing
+		var cs = get_tree().current_scene
+		print("MMonoPad title: %s (scene=%s)" % [str(showing),
+			"<none>" if cs == null else String(cs.name)])
+	var js = _java_state()
+	if js != null:
+		js.call("menu", showing)
 
 
 ## `debug.monomoon.trace`: once a second, what the game *decides*, not what the axis reads.
