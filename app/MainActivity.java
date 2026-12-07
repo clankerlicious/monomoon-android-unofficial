@@ -269,8 +269,13 @@ public class MainActivity extends Activity {
 					cb.on("Copying " + dst.getName() + "...");
 					copyIn(src, dst, cb);
 					installer.install(dst, cb);
-				} catch (Exception e) {
-					err = String.valueOf(e);
+				} catch (Throwable t) {
+					// Throwable, not Exception: an Error - the Android 13
+					// NoSuchMethodError out of PckPatch, an OOM over a 280 MB
+					// copy - is as fatal to the install as anything checked,
+					// and it took the process down from here instead of
+					// becoming the "Install failed:" line it owed.
+					err = String.valueOf(t);
 				}
 				final String ferr = err;
 				runOnUiThread(new Runnable() {
