@@ -56,6 +56,9 @@ javac -source 1.8 -target 1.8 -Xlint:none -nowarn -bootclasspath "$JAR" \
 javac -source 1.8 -target 1.8 -Xlint:none -nowarn -bootclasspath "$JAR" \
 	-cp "$B/stubs" -d "$B/classes" app/*.java
 find "$B/classes" -name '*.class' > "$B/list.txt"
+# javac cannot see this and neither can d8: a call that only exists on a newer
+# Android than minSdkVersion compiles, ships, and dies on the customer's phone.
+"$ROOT/scripts/check-api.sh" "$B/classes"
 "$BT/d8" --lib "$JAR" --release --min-api 24 --output "$B/dex" @"$B/list.txt"
 
 echo "==> apktool d"

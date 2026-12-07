@@ -28,7 +28,8 @@ earlier revisions of `README.md` (`git show <rev>:README.md`).
 
 - The APK contains no game content. The player picks their own pack; nothing
   here is redistributable as a game.
-- `arm64-v8a` only; Android 7.0 / API 24 minimum.
+- `arm64-v8a` only; Android 7.0 / API 24 minimum, and `scripts/check-api.sh` is
+  what makes that claim true rather than aspirational (see The API floor).
 - Pack must be Godot 4.5+ (pack format v3). The engine library is Godot 4.6.3
   built with `disable_path_overrides=no`, or `--main-pack` is ignored and a pack
   that is not baked into the APK cannot be started (`third_party/HOWTO.md`).
@@ -40,6 +41,61 @@ earlier revisions of `README.md` (`git show <rev>:README.md`).
   `build-apk.sh` does not do it, and an APK built without it ships the old
   `.gdc` and behaves as though the edit were someone else's. `md5sum
   assets/patch/*.gdc` before and after is the cheap confirmation.
+
+## The API floor
+
+The manifest claims Android 7.0 / API 24 — Godot's own template claims the same, so
+the port did not pick that number lightly — and nothing in the build could tell
+whether the code honoured it. `build-apk.sh` compiles with
+`-bootclasspath platforms/android-35/android.jar`, which contains every API the
+machine has, and `d8 --min-api 24` only picks the dex version and the desugaring
+set; neither one looks at which framework members the source calls. So 0.6.0 shipped
+`Files.readAllBytes(Path.of(dataFile))` in `PckPatch.patch` — `java.nio.file` is API
+26, `Path.of` is API 34 — and an Android 13 Poco X3 Pro died on `NoSuchMethodError`
+on the install thread before it could draw anything (issue-1). The device that gets
+tested here is API 36, so no local run could ever have shown it.
+
+`scripts/check-api.sh` closes that gap with the table the SDK already ships for
+lint, `platforms/*/data/api-versions.xml`, and it runs as a build step after javac.
+It reads the members out of the compiled `.class` files with `javap` rather than out
+of the source, because the source lies in small ways: `Button.setEnabled` is declared
+on `View`, `InputStream.close` is inherited by everything, `MotionEvent.getSource`
+comes from `InputEvent`, and the database records each at its real declaring class —
+so the walk goes up `<extends>` and `<implements>` and takes the level of wherever
+the member actually lives. A member newer than the floor fails the build unless
+`scripts/api-floor.txt` names it with the version test that keeps it out of reach,
+which turns "is this guarded?" into something a reviewer can read in one place. One
+entry is reported as unknown and cannot be resolved: `StringBuilder.setLength` lives
+on libcore's `AbstractStringBuilder`, which the database does not list at all; the
+class is `since 1`, so it is safe, but the script cannot prove it and says so.
+
+The first run found nine members above the floor, and only the two predictive-back
+calls had a guard. The six `WindowInsetsController` calls in `goFullscreen()` —
+API 30 — were reached from `onGodotMainLoopStarted` through a `postDelayed` on
+**every** Android version, which is a second startup crash 300 ms behind the first,
+waiting for anything running 7 through 10 as soon as the install path was fixed
+underneath it. They are now behind `SDK_INT >= 30`, with the pre-30 path taking the
+immersive-sticky `systemUiVisibility` flags and, on 28 and 29, the cutout mode
+through `WindowManager.LayoutParams`. That fallback is the one part of this fix no
+hardware here can verify: the engine library is arm64-only, so an x86_64 emulator
+cannot install the APK at all, and the test device is API 36.
+
+Two things worth remembering when touching this area:
+
+- **A `java.nio.file` import in `app/` is a bug on its own terms**, not just
+  `Path.of`. `File.toPath()` is API 26 too, so the `Files.readAllBytes(f.toPath())`
+  form that dodges `Path.of` is no safer at the 24 floor. `PckPatch.readAll(File)`
+  is the port's answer: `DataInputStream.readFully` over a `FileInputStream`, API 1,
+  and it treats a short read as an error, because half a patch asset spliced into a
+  pack is worse than no pack. `PckPatch` has no Android dependency, so the two
+  readers can be run against the same pack on the host JDK and compared byte for
+  byte — which is how this change was verified: `patch` and `replaceInPlace` both
+  produced identical bytes from the same `MONOMOON.pck` and the same specs.
+- **A newer API behind a `try { … } catch (Throwable)` is not a guard worth
+  trusting**, even though it is what keeps `sendWheel` from killing the process: the
+  wheel silently stops working and nothing in the log says which Android decided
+  that. `Build.VERSION.SDK_INT` at the top of the method is the shape that documents
+  itself, and the shape `api-floor.txt` can cite.
 
 ## Where things live
 
@@ -72,6 +128,7 @@ nix-shell                                   # JDK 17, apktool, Godot 4.6, adb
 nix-shell --run scripts/test-guide.sh       # headless engine against real GUIDE, cases A-E
 nix-shell --run ./patch-src/build.sh        # .gd -> assets/patch/*.gdc
 ./scripts/with-fhs.sh scripts/build-apk.sh [--adb-backup]
+./scripts/check-api.sh                      # nothing called past the API floor (runs in the build)
 ./scripts/build-fakepad.sh                  # NDK-built uinput pad, see below
 ```
 

@@ -8,7 +8,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.Files;
 import java.util.Enumeration;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -117,7 +116,7 @@ public final class MMonoInstaller {
 			throws IOException {
 		File staged = stage(asset);
 		String path = PckPatch.pathIfStale(paths.installedPack(), suffix,
-			Files.readAllBytes(staged.toPath()));
+			PckPatch.readAll(staged));
 		if (path != null) {
 			Log.i(TAG, "pack is stale: " + path);
 			specs.add(staged.getAbsolutePath() + "=" + path);

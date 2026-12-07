@@ -534,16 +534,48 @@ public class MMonoApp extends com.godot.game.GodotApp {
 
 	private void goFullscreen() {
 		Window w = getWindow();
-		w.setDecorFitsSystemWindows(false);
-		WindowInsetsController c = w.getInsetsController();
-		if (c != null) {
-			c.hide(WindowInsets.Type.systemBars()
-				| WindowInsets.Type.displayCutout());
-			c.setSystemBarsBehavior(
-				WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+		if (Build.VERSION.SDK_INT >= 30) {
+			w.setDecorFitsSystemWindows(false);
+			WindowInsetsController c = w.getInsetsController();
+			if (c != null) {
+				c.hide(WindowInsets.Type.systemBars()
+					| WindowInsets.Type.displayCutout());
+				c.setSystemBarsBehavior(
+					WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+			}
+		} else {
+			fullscreenTheOldWay(w);
 		}
 		if (overlay != null) overlay.setBackgroundColor(Color.TRANSPARENT);
 		w.getDecorView().setBackgroundColor(Color.BLACK);
+	}
+
+	/**
+	 * The same fullscreen, told the only way an API 24-29 device understands.
+	 * `WindowInsetsController` is API 30 and this method used to call it
+	 * unconditionally, which is a NoSuchMethodError 300 ms after the main loop
+	 * starts on anything older - the same shape as the install crash the API 13
+	 * report sent in, one method further down the launch. The flags below are the
+	 * immersive-sticky combination those versions were built for, and they still
+	 * work there; what they cannot do is name a cutout, so on 28 and 29 the
+	 * cutout mode is set through the layout parameters instead, and on 24-27 there
+	 * is no cutout to clear anyway.
+	 */
+	@SuppressWarnings("deprecation")
+	private void fullscreenTheOldWay(Window w) {
+		w.getDecorView().setSystemUiVisibility(
+			View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+				| View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+				| View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+				| View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+				| View.SYSTEM_UI_FLAG_FULLSCREEN
+				| View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+		if (Build.VERSION.SDK_INT >= 28) {
+			WindowManager.LayoutParams a = w.getAttributes();
+			a.layoutInDisplayCutoutMode =
+				WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+			w.setAttributes(a);
+		}
 	}
 
 	/** Godot's GL render view (found lazily; may lag surface creation). */

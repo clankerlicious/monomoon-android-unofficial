@@ -1,7 +1,6 @@
 package com.monomoon.droid;
 
 import java.io.*;
-import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +38,26 @@ public final class PckPatch {
 		long fileBase, dirOff;
 		int count;
 		List<Entry> entries = new ArrayList<Entry>();
+	}
+
+	/**
+	 * The whole of a file, read at once - in plain {@code java.io}, which is what
+	 * keeps this working on the API 24 floor the manifest declares.
+	 * {@code java.nio.file} is API 26 and {@code Path.of} is API 34, so a
+	 * {@code Files.readAllBytes(Path.of(…))} here is a {@code NoSuchMethodError}
+	 * on an Android 13 device, thrown on the install thread where the launcher has
+	 * nothing left to do but die (the 0.6.0 report, a Poco X3 Pro on API 33).
+	 * A read that comes up short is an error rather than a short array: a
+	 * half-read patch asset must not be spliced into a pack.
+	 */
+	static byte[] readAll(File f) throws IOException {
+		long len = f.length();
+		if (len > Integer.MAX_VALUE) throw new IOException("file too large: " + f);
+		byte[] b = new byte[(int) len];
+		try (DataInputStream in = new DataInputStream(new FileInputStream(f))) {
+			in.readFully(b);
+		}
+		return b;
 	}
 
 	private static Pck directory(RandomAccessFile f) throws IOException {
@@ -179,7 +198,7 @@ public final class PckPatch {
 					if (sb.length() > 0) sb.setLength(sb.length() - 1);
 					data = sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
 				} else {
-					data = Files.readAllBytes(Path.of(dataFile));
+					data = readAll(new File(dataFile));
 				}
 				payloads[i] = data;
 			}
@@ -321,7 +340,7 @@ public final class PckPatch {
 				int eq = specs[i].indexOf('=');
 				if (eq < 0) throw new IOException("bad spec: " + specs[i]);
 				targets[i] = specs[i].substring(eq + 1);
-				payloads[i] = Files.readAllBytes(Path.of(specs[i].substring(0, eq)));
+				payloads[i] = readAll(new File(specs[i].substring(0, eq)));
 			}
 
 			// Slots are assigned in directory order and the payloads are written in

@@ -1,0 +1,31 @@
+# Framework members newer than the manifest's minSdkVersion, and the version test
+# that keeps each one out of reach below it. check-api.sh fails the build on a
+# newer-than-floor call that is not named here, so adding a line is a decision
+# that a newer Android is being called for real - and a line that no longer has a
+# guard next to it in the source is a bug waiting for its NoSuchMethodError.
+#
+# The floor itself is the template's minSdkVersion, read from $LOCAL/tmpl/apktool.yml.
+
+# WindowInsetsController is API 30. goFullscreen() takes the immersive-sticky
+# systemUiVisibility flags below that (fullscreenTheOldWay), which is what those
+# versions were designed around; 28 and 29 also get the cutout mode through
+# WindowManager.LayoutParams, which is where it lived before it was an inset type.
+android/view/Window.setDecorFitsSystemWindows(Z)V goFullscreen(): SDK_INT >= 30
+android/view/Window.getInsetsController()Landroid/view/WindowInsetsController; goFullscreen(): SDK_INT >= 30
+android/view/WindowInsets$Type.systemBars()I goFullscreen(): SDK_INT >= 30
+android/view/WindowInsets$Type.displayCutout()I goFullscreen(): SDK_INT >= 30
+android/view/WindowInsetsController.hide(I)V goFullscreen(): SDK_INT >= 30
+android/view/WindowInsetsController.setSystemBarsBehavior(I)V goFullscreen(): SDK_INT >= 30
+
+# The notch: 28 and 29 put the cutout mode on the layout parameters, which is
+# exactly what fullscreenTheOldWay does under SDK_INT >= 28 (on 24-27 there is no
+# cutout for the field to describe).
+android/view/WindowManager$LayoutParams.layoutInDisplayCutoutMode fullscreenTheOldWay(): SDK_INT >= 28
+
+# Predictive back is API 33. blockBack() returns on the first line below it, and
+# the unregister in onDestroy only runs for a callback blockBack() registered, so
+# on 24-32 neither is reached and BACK stays a key event - which dispatchKeyEvent
+# swallows anyway, because several handhelds send Start as BACK and the game quits
+# on that key.
+android/window/OnBackInvokedDispatcher.registerOnBackInvokedCallback(ILandroid/window/OnBackInvokedCallback;)V blockBack(): SDK_INT < 33 returns first
+android/window/OnBackInvokedDispatcher.unregisterOnBackInvokedCallback(Landroid/window/OnBackInvokedCallback;)V onDestroy(): only when backBlock != null, which needs 33
