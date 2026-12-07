@@ -63,13 +63,13 @@ import android.view.View;
  * with a controller or a face-down thumb - and RT, which owns the top-left
  * corner because the glow needs a held button that a drag on empty glass cannot
  * be, and one place to reach for it is worth more than gamepad-accurate
- * placement. The title screen carries one more control, a pencil in the bottom-left corner,
- * and the world does not: it opens the layout editor, where the game goes behind a scrim, a
- * sentence says what to do, and every control the thumb plays with can be dragged anywhere on
- * the screen. The overlay's own buttons - ✕, the pointer arrow, the stick's toggle, the pencil
+ * placement. The title screen carries one more control, the word "edit" in the bottom-left
+ * corner, and the world does not: it opens the layout editor, where the game goes behind a scrim,
+ * a sentence says what to do, and every control the thumb plays with can be dragged anywhere on
+ * the screen. The overlay's own buttons - ✕, the pointer arrow, the stick's toggle, that word
  * itself - are not movable, because they are how the editor is left and how a player gets the
  * overlay back; the cross moves as one piece, since four arms anchored separately drag into a
- * cross with an arm missing. The pencil is a floppy while editing: press it to leave with the
+ * cross with an arm missing. The word becomes "save" while editing: press it to leave with the
  * arrangement kept, hold it to put everything back where this build anchors it. Moved controls
  * remember where the player left them and come back that way next launch, and the automatic
  * corner Jump used to slide into is dropped for anything placed by hand.
@@ -200,11 +200,11 @@ public class TouchOverlay extends View {
 	private Control touchToggle;
 	/** The aim stick and the control that puts it away. */
 	private Control aimStick, aimStickToggle;
-	/** The layout editor's door: a pencil on the title screen, a floppy while editing. */
+	/** The layout editor's door: "edit" on the title screen, "save" while the editor is open. */
 	private Control editToggle;
 	/** What the engine half says the game is showing; the editor's door depends on it. */
 	private boolean menuShowing;
-	/** True between the pencil and the floppy: drags place controls instead of playing. */
+	/** True between the two words: drags place controls instead of playing. */
 	private boolean editing;
 	/** The press of the save button that has already become a reset. */
 	private boolean saveFired;
@@ -249,8 +249,6 @@ public class TouchOverlay extends View {
 	private final Paint scrim = new Paint();
 	private final Paint hint = new Paint();
 	private final Paint hintShadow = new Paint();
-	/** Stroked ink for the glyphs no device font carries in monochrome: pencil, floppy. */
-	private final Paint glyph = new Paint();
 	private float aimX, aimY;             // where the pointer aim last was, for RT
 	private float vw, vh;
 
@@ -265,7 +263,7 @@ public class TouchOverlay extends View {
 		saveHold = new Runnable() {
 			@Override public void run() {
 				saveFired = true;
-				// Only ever while the editor is open: a long press of the pencil that quietly
+				// Only ever while the editor is open: a long press of the save button that quietly
 				// rearranged the overlay would read as a broken button, not as a reset.
 				if (editing) resetLayout();
 			}
@@ -367,9 +365,10 @@ public class TouchOverlay extends View {
 			// The layout editor's door, and the one control here that comes and goes with what
 			// the game is showing: the title screen has it and the world does not, because
 			// arranging a control cluster is not something to stumble into mid-level. It takes
-			// the bottom-left corner, the one pocket the thumb clusters leave free, and draws a
-			// pencil rather than typing one - the same reason the pointer arrow is drawn.
-			hit(1.5f, show(PINNED, new Control("", EDITTOGGLE, 0, 0, 32, 13,
+			// the bottom-left corner, the one pocket the thumb clusters leave free, and says
+			// what it is in small letters - an icon that needs explaining is a worse door than
+			// a word that does not.
+			hit(1.5f, show(PINNED, new Control("edit", EDITTOGGLE, 0, 0, 32, 9,
 				MARGIN, NO_MARGIN, NO_MARGIN, MARGIN))),
 		};
 		toggle = controls[0];
@@ -421,11 +420,6 @@ public class TouchOverlay extends View {
 		hint.setColor(Color.WHITE);
 		hintShadow.set(hint);
 		hintShadow.setColor(0xB3000000);
-		glyph.setAntiAlias(true);
-		glyph.setStyle(Paint.Style.STROKE);
-		glyph.setStrokeJoin(Paint.Join.ROUND);
-		glyph.setStrokeCap(Paint.Cap.ROUND);
-		glyph.setColor(ink(Color.WHITE));
 	}
 
 	/** Which overlay states a control is up in; the full cluster by default. */
@@ -504,18 +498,21 @@ public class TouchOverlay extends View {
 
 	/**
 	 * What the editor says, in one sentence: what a drag does and where the way back to the
-	 * build's own arrangement is. The button it names is {@link #editToggle}, which is a
-	 * pencil until editing starts and a floppy once it has.
+	 * build's own arrangement is. The button it names is {@link #editToggle}, which is
+	 * the word "edit" until editing starts and {@link #SAVE_LABEL} once it has.
 	 */
 	private static final String EDIT_HINT =
 		"Drag controls to move! Long press the save button to reset to defaults";
+
+	/** What the door is called while the editor is open: the same word size, a different word. */
+	private static final String SAVE_LABEL = "save";
 
 	/** The long press that resets, armed when the save button goes down. */
 	private Runnable saveHold;
 
 	/**
 	 * What the engine half says the game is showing. The editor's door exists on the title
-	 * screen only: a pencil in the world is a control to mis-press at the wrong moment, and
+	 * screen only: the door standing in the middle of a level invites a mis-press, and
 	 * arranging a cluster is not a mid-level decision. Leaving the title screen with the
 	 * editor still open closes it and keeps what was moved, rather than leaving a veil over
 	 * the game the player just started.
@@ -767,9 +764,7 @@ public class TouchOverlay extends View {
 			drawControl(cv, aimStickToggle, aimStickHidden ? "◌" : "◎");
 		}
 		if (up(editToggle)) {           // title screen only; see setMenuShowing
-			drawControl(cv, editToggle, "");
-			if (editing) drawFloppy(cv, editToggle);
-			else drawPencil(cv, editToggle);
+			drawControl(cv, editToggle, editing ? SAVE_LABEL : editToggle.label);
 		}
 		// Over everything, including the controls: the sentence is about them, and a control
 		// parked under it should still be readable through the words rather than the reverse.
@@ -804,44 +799,6 @@ public class TouchOverlay extends View {
 		p.lineTo(x + s * 0.50f, y + s * 0.52f);      // right edge
 		p.close();
 		cv.drawPath(p, text);
-	}
-
-	/**
-	 * The save button's face. A floppy is what reads as "keep this", and it is drawn rather
-	 * than typed for the same reason the pointer arrow is: the device's only floppy is a colour
-	 * bitmap, which comes out a dark blob beside white ink. Chamfered corner, shutter, label.
-	 */
-	private void drawFloppy(Canvas cv, Control c) {
-		float s = c.r * 1.02f, x = c.cx - s / 2f, y = c.cy - s / 2f;
-		glyph.setStrokeWidth(dp(2f));
-		Path body = new Path();
-		body.moveTo(x, y);
-		body.lineTo(x + s * 0.72f, y);
-		body.lineTo(x + s, y + s * 0.28f);
-		body.lineTo(x + s, y + s);
-		body.lineTo(x, y + s);
-		body.close();
-		cv.drawPath(body, glyph);
-		cv.drawRect(x + s * 0.26f, y + s * 0.05f, x + s * 0.64f, y + s * 0.36f, glyph);
-		cv.drawRect(x + s * 0.17f, y + s * 0.5f, x + s * 0.83f, y + s * 0.95f, glyph);
-	}
-
-	/**
-	 * The editor's door while it is shut: a pencil, cut from a single thick stroke and a filled
-	 * point, which stays legible at the 32dp the corner toggles are drawn at.
-	 */
-	private void drawPencil(Canvas cv, Control c) {
-		float s = c.r * 0.72f;
-		float x0 = c.cx - s * 0.58f, y0 = c.cy + s * 0.58f;   // the point
-		float x1 = c.cx + s * 0.58f, y1 = c.cy - s * 0.58f;   // the eraser
-		glyph.setStrokeWidth(s * 0.3f);
-		cv.drawLine(x0 + s * 0.2f, y0 - s * 0.2f, x1, y1, glyph);
-		Path tip = new Path();
-		tip.moveTo(x0 - s * 0.16f, y0 + s * 0.16f);
-		tip.lineTo(x0 + s * 0.36f, y0 - s * 0.04f);
-		tip.lineTo(x0 + s * 0.04f, y0 - s * 0.36f);
-		tip.close();
-		cv.drawPath(tip, text);
 	}
 
 	/**

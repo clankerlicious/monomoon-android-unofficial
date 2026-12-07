@@ -166,10 +166,13 @@ never copied. A current pack costs one directory read.
 
 ## Laying the controls out by hand
 
-The title screen carries a pencil in the bottom-left corner. Pressing it dims the game behind a
-scrim, prints one sentence, and lets a thumb drag any game control anywhere; the pencil becomes a
-floppy - press to leave with the arrangement kept, hold it (the platform's own long-press timeout)
-to put everything back where this build anchors it. What cost measurement:
+The title screen carries the word "edit" in the bottom-left corner, drawn at 9dp inside the same
+32dp circle the corner toggles use. Pressing it dims the game behind a scrim, prints one sentence,
+and lets a thumb drag any game control anywhere; the word becomes "save" - press to leave with
+the arrangement kept, hold it (the platform's own long-press timeout) to put everything back where
+this build anchors it. Both faces are typed at 9dp rather than drawn, which is what let the drawn
+pencil, the drawn floppy and the stroked `Paint` they needed go away: the hint sentence names the
+button anyway, so the icon was only ever costing legibility. What cost measurement:
 
 - **Only the engine can tell that the screen is a title screen.** The overlay is a `View` glued
   over one opaque Godot surface; GDScript is the half with a scene tree. So `steamworks.gd` looks
@@ -181,12 +184,12 @@ to put everything back where this build anchors it. What cost measurement:
   listener registered late is told the current answer, so the overlay cannot miss a screen it
   boots into. Verified on device: `MMonoPad title: false (scene=Intro)` then `true
   (scene=MainMenu)`, and `false (scene=<none>)` once the slot chooser has replaced the menu - the
-  pencil is absent there and in the world, which is the spec, and Back brings it.
+  door is absent there and in the world, which is the spec, and Back brings it.
 - **The overlay's own buttons stay put**: ✕, the pointer arrow, the aim-stick toggle and the
-  pencil are how the editor is left and how a cluster that was hidden comes back, so dragging them
-  would trap the player. The cross moves as one piece because four arms anchored separately drag
-  into a cross with an arm missing; the existing four-control `group` is what `moveBy` shifts, so
-  drawing and hit testing stay the single code path they were.
+  "edit" word are how the editor is left and how a cluster that was hidden comes back, so dragging
+  them would trap the player. The cross moves as one piece because four arms anchored separately
+  drag into a cross with an arm missing; the existing four-control `group` is what `moveBy` shifts,
+  so drawing and hit testing stay the single code path they were.
 - **A drag has to mark the options dirty.** `flushUi()` writes only when `uiDirty` says something
   changed, and every toggle sets it through `saveUi()`. A drag that moved margins without that call
   looked flawless on the glass, wrote nothing, and the control was back in its corner after a
@@ -195,7 +198,7 @@ to put everything back where this build anchors it. What cost measurement:
   there after `am force-stop` and a fresh start).
 - **A placed control drops the automatic corner** Jump used to slide into, because `pin()` records
   the margin the player left it at and the anchoring code already consults that flag. The hold on
-  the floppy clears the flag for every control and writes the emptied option back.
+  "save" clears the flag for every control and writes the emptied option back.
 
 ## Trigger rest
 
@@ -425,7 +428,7 @@ not continuously.
 - A drag from adb is `input motionevent DOWN x y`, then `MOVE`, then `UP`: a
   control follows the last MOVE live, so the screenshot says exactly where the
   lift left it. `input keyevent` and `input tap` cannot express the hold that
-  either half of this feature needs — the overlay's long press on the floppy, or
+  either half of this feature needs — the overlay's long press on "save", or
   a held Moon Interact.
 - What one press of B (Escape) does, each seen on the 1.0.33 intro: opens the
   pause menu, closes it again, and cancels a confirmation dialog over it.

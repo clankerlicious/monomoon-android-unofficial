@@ -12,9 +12,9 @@ An unofficial port of MONOMOON to Android!
 
 ### Features:
  * On-screen control overlay (hideable with a toggle)
- * Controls you can place: a pencil on the title screen lets you drag the buttons wherever your
-   thumbs want them, and the arrangement comes back next launch (long press the save button in
-   that mode to put everything back where the build anchors it)
+ * Controls you can place: the word "edit" on the title screen lets you drag the buttons wherever
+   your thumbs want them, and the arrangement comes back next launch (long press the save button
+   in that mode to put everything back where the build anchors it)
  * Controller support
  * Mouse and Keyboard support (needs more testing!)
  * Accepts your MONOMOON.pck file from your Steam install and patches it on-device
