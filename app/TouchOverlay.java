@@ -32,7 +32,8 @@ import android.view.View;
  *
  * The clusters keep a gamepad's weights where the thumbs expect them, but not
  * its exact layout: a D-pad of the four movement keys owns the bottom-left
- * corner, the moon's aim stick sits in the bottom-right with Jump beside it, and
+ * corner, the moon's aim stick sits in the bottom-right with Jump beside it and
+ * Skip (B) in the narrow gap between the stick and the right edge, and
  * the shoulders and triggers move to the top edges - the glow (RT) and inventory
  * (LT) under each other in the left corner, LB and RB alongside the hide toggle
  * in the right one. Interact needs no button: the game binds it to the same key
@@ -290,6 +291,18 @@ public class TouchOverlay extends View {
 			// Face button: Jump, clear of the stick while it is up.
 			new Control("A", KEY, KeyEvent.KEYCODE_SPACE, 0,
 				76, 19, NO_MARGIN, NO_MARGIN, 275, 34),
+			// Skip/Cancel, on the game's Escape binding: the keyboard's Skip sits in
+			// the global context with a binding the player cannot remap, so the
+			// in-world Controls screen never lists it - but it is what cancels. Hold
+			// it through a cutscene and the cutscene ends; press it with the inventory
+			// open and the inventory shuts. Same key as ❚❚ in the top corner, which
+			// stays there because the pause menu wants a corner of its own; this is
+			// the thumb's copy, in the gap between the aim stick's right edge and the
+			// screen, above the stick's toggle, and it keeps its place when the stick
+			// is put away. Its touch area stops at the drawn edge like the cross arms,
+			// because the stick's own generous circle reaches to it.
+			hit(1.0f, new Control("B", KEY, KeyEvent.KEYCODE_ESCAPE, 0,
+				54, 14, NO_MARGIN, NO_MARGIN, MARGIN, 96)),
 			// Inventory is the game's right mouse button (its keyboard binding
 			// is a secondary one in an alt context the game does not enable),
 			// stacked under the glow so both live on the left thumb.
