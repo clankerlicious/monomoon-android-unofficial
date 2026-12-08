@@ -179,6 +179,12 @@ mkdir -p "$B/tpl/unknown"
 cp "$B/dex/classes.dex" "$B/tpl/unknown/classes2.dex"
 mkdir -p "$B/tpl/assets/patch"
 cp assets/patch/* "$B/tpl/assets/patch/"
+# The Moon for the second panel (MMonoSecondScreen): the game's own Moon art with its
+# dark teal field keyed to true black. An APK asset rather than a resource because this
+# build adds to the template's resources by patching them, which is not a thing worth
+# doing for a bitmap the Java reads once through AssetManager.
+mkdir -p "$B/tpl/assets/moon"
+cp assets/moon/* "$B/tpl/assets/moon/"
 if [ -d assets/icon ]; then
 	rm -rf "$B/tpl"/res/mipmap-*
 	cp -r assets/icon/mipmap-* "$B/tpl/res/"

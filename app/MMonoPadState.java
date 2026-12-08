@@ -46,6 +46,7 @@ public final class MMonoPadState {
 	private static Boolean metrics;
 	private static Boolean trace;
 	private static Boolean joymap;
+	private static String secondScreen;
 	private static Integer stretch;
 	private static int pointerButtons;
 	private static boolean menu;
@@ -97,6 +98,55 @@ public final class MMonoPadState {
 			if (joymap == null) joymap = !isOff(systemProperty("debug.monomoon.joymap"));
 			return joymap;
 		}
+	}
+
+	/**
+	 * {@code debug.monomoon.dualscreen}, read once for the run: it decides whether a
+	 * window gets put onto a second display, which is not something to change under a
+	 * game that is already drawing. One property carries the whole answer rather than a
+	 * switch each - see {@link #secondScreen()}, {@link #secondScreenForced()} and
+	 * {@link #secondScreenSimulated()}.
+	 */
+	private static String secondScreenMode() {
+		synchronized (lock) {
+			if (secondScreen == null) {
+				secondScreen = systemProperty("debug.monomoon.dualscreen")
+					.trim().toLowerCase(java.util.Locale.ROOT);
+			}
+			return secondScreen;
+		}
+	}
+
+	/**
+	 * Whether the lower panel of a dual-screen handheld is a trackpad for the Moon,
+	 * {@code true} unless {@code debug.monomoon.dualscreen} says {@code 0}. It is a
+	 * switch because the feature is new hardware the port cannot test at home: a report
+	 * from a machine where the second panel does something strange has to be able to
+	 * put the game back the way it was on every other device
+	 * ({@code adb shell setprop debug.monomoon.dualscreen 0}, before launch).
+	 */
+	public static boolean secondScreen() {
+		return !isOff(secondScreenMode());
+	}
+
+	/**
+	 * {@code debug.monomoon.dualscreen 1}: take any second display that will have us,
+	 * including one bigger than the panel the game is on. The default refuses those
+	 * because they read as a docked monitor, which has no touchscreen to drag on; the
+	 * escape hatch is for the report that says a handheld presents its panel that way.
+	 */
+	public static boolean secondScreenForced() {
+		return isOn(secondScreenMode());
+	}
+
+	/**
+	 * {@code debug.monomoon.dualscreen sim}: build a second panel out of a virtual
+	 * display on a machine that has only the one, so this code path can be run and
+	 * looked at where no dual-screen handheld exists. Not a player setting; nobody can
+	 * set a system property without a cable.
+	 */
+	public static boolean secondScreenSimulated() {
+		return "sim".equals(secondScreenMode());
 	}
 
 	/**

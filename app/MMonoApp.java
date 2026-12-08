@@ -38,6 +38,7 @@ public class MMonoApp extends com.godot.game.GodotApp {
 	private TouchOverlay overlay;
 	private View godotView;
 	private MMonoSaveWatch saveWatch;
+	private MMonoSecondScreen secondScreen;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState) {
@@ -97,12 +98,26 @@ public class MMonoApp extends com.godot.game.GodotApp {
 			}
 		});
 		saveWatch.start();
+		// A dual-screen handheld gets its lower panel as a trackpad for the Moon: a
+		// second window on a second display, which is a different piece of work from
+		// the overlay and does not touch it (see MMonoSecondScreen). On a phone the
+		// display list has one entry and nothing here does anything at all.
+		secondScreen = new MMonoSecondScreen(this, new MMonoSecondScreen.Aim() {
+			@Override public void sendRelative(float dx, float dy) {
+				MMonoApp.this.sendRelative(dx, dy);
+			}
+		});
+		secondScreen.start();
 	}
 
 	@Override
 	protected void onResume() {
 		super.onResume();
 		if (saveWatch != null) saveWatch.start();
+		// The window on the lower panel belongs to this window token, so it goes with a
+		// pause and comes back with the resume; a show() attempted while paused is a
+		// BadTokenException waiting in someone's crash log.
+		if (secondScreen != null) secondScreen.showAgain();
 	}
 
 	/**
@@ -113,6 +128,7 @@ public class MMonoApp extends com.godot.game.GodotApp {
 	@Override
 	protected void onPause() {
 		if (saveWatch != null) saveWatch.stop();
+		if (secondScreen != null) secondScreen.hide();
 		if (overlay != null) {
 			overlay.releaseHeld();
 			overlay.flushUi();
@@ -345,6 +361,7 @@ public class MMonoApp extends com.godot.game.GodotApp {
 	@Override
 	protected void onDestroy() {
 		if (saveWatch != null) saveWatch.dispose();
+		if (secondScreen != null) secondScreen.stop();
 		ui.removeCallbacksAndMessages(null);
 		if (deviceListener != null) {
 			InputManager im = (InputManager) getSystemService(Context.INPUT_SERVICE);

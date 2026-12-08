@@ -420,6 +420,14 @@ so a report has to show the `getprop` lines above):
   without borrowing a Pixel. The forced answer reaches GDScript through
   `MMonoPadState.stretchMode()` (1 integer, 2 fractional, 0 unset) because a system property is
   invisible to the engine.
+- `debug.monomoon.dualscreen` decides what the lower panel of a dual-screen handheld does:
+  unset or `1` makes it a Moon trackpad (`1` also lets it land on a second display bigger
+  than the game panel), `0` takes the feature away entirely, and `sim` builds a panel out of
+  a virtual display on a machine that has only one, writing what it drew to
+  `Android/data/unofficial.android.monomoon/files/second-panel.png` twice a second. The
+  trackpad prints `MMonoPad2 trackpad on #<id> …` when the window goes up and, with
+  `debug.monomoon.metrics` set, one `drag x,y` line a quarter second carrying the panel
+  pixels the thumb moved since the last one.
 
 Deeper instrumentation is a checkout away, not a rewrite: an earlier revision of this
 tree (`git log -S "pad trace"`) still has `pad trace`, `MMonoPad joy:` and
@@ -436,6 +444,73 @@ not tick, which from the log looks exactly like a patch that was never installed
 
 A wired pad occupying the only USB port makes its own report impossible: Bluetooth
 frees the port, and the same capture then works during play.
+
+## The second panel
+
+Dual-screen handhelds (Ayn Thor, Anbernic RG DS, Retroid DS) show their lower screen to
+Android as a second `Display`, and the lower one is the panel that carries
+`FLAG_PRESENTATION`. That settles the architecture before any choice is made: the Activity
+lives on the default display and `Presentation` refuses it there
+(`InvalidDisplayException`), while the second panel takes a `Presentation` — and touch
+reaches a Presentation window on it (measured on the Thor by another project's swap button,
+and here by `adb shell input -d <display> swipe`). The code is `MMonoSecondScreen`.
+
+The lower window is a **trackpad for the Moon**: the game's own Moon art, desaturated and
+dimmed, a fifth of the panel, ringed by four arrow marks pointing out at the cardinal
+directions — with drags on it going out through `sendRelative`, the same call the overlay's
+right stick makes, so the Moon answers at the same rate from either surface and the engine
+never learns a second screen exists. The window is `FLAG_NOT_FOCUSABLE`: keys, pads and back
+stay with the game above it. There is deliberately no frame around the panel — a drawn edge
+was tried, and the black of a dead panel says the same thing for free.
+
+- **Which display** — `getDisplays(DISPLAY_CATEGORY_PRESENTATION)`, dropping the default
+  display and anything `STATE_OFF`, and taking the smallest of what is left. A display
+  *bigger* than the game panel is refused, because that reads as a docked monitor, which has
+  no touchscreen to drag on: a second panel is the smaller screen bolted to the same body.
+  `debug.monomoon.dualscreen 1` drops that rule for a report that says otherwise.
+- **The art** — `assets/moon/trackpad-moon.png`: the game's Moon graphic with its dark teal
+  field keyed to true black (red channel under 40; the field sits at r=7 and the Moon's two
+  colours at r=68 and 255, so the cut cannot take a chip out of the shape), cropped to the
+  crescent's own box because the art ships inside a margin. `assets/moon/arrow.png` is a
+  supplied mark that points **west** with its apex in the first column at mid-height; the pad
+  wants it pointing away from the Moon, so it is mirrored once at load and the repository
+  keeps the art exactly as it came. Both go into the APK at `assets/moon/` and are read
+  through `AssetManager` — not resources, which would mean patching the template's resource
+  table for two bitmaps.
+- **Sizing** — `MOON_FILL` of `min(width, height)`, so the moon is never more than a fifth of
+  the panel either way whatever shape the panel turns out to be. The marks are sized in
+  fractions of the *moon* (`ARROW_LEN`, `ARROW_GAP`), because a ring that scales with the
+  graphic keeps its relationship to it; the gap is measured to the mark's **tail**, not its
+  tip — measured to the tip, a long arrow runs through the Moon into the mark opposite and
+  the whole thing reads as a starburst — and it is wide (0.80 of the moon, 173px at the
+  default fill on a 1080-wide panel) because a mark standing close enough to touch the
+  crescent reads as part of its outline. Everything is drawn with bitmap filtering off, seven
+  flat colours of pixel art turn to mush otherwise, and `ColorMatrix.setSaturation(0)` does
+  the greyscale at draw time rather than in the shipped art, so the APK keeps the graphic the
+  game uses and the colour is one line away.
+- **Marks are dimmer than the Moon** — `MARK_ALPHA` against `MOON_ALPHA`, so the Moon stays
+  the brightest thing on the panel. Both are alpha over black, so a capture of the panel
+  reports the real thing: 64/255 and 48/255.
+- **Lifecycle** — a `DisplayListener` re-picks on add/remove/change, `onPause` dismisses and
+  `onResume` re-shows (a `show()` attempted while paused is a `BadTokenException` in someone's
+  log), and a panel that vanished between the pick and the `show()` is caught and logged:
+  losing a screen is not a reason to lose a save.
+
+What has been run, and what has not: the Presentation, its black field, the moon at 33% of
+the panel and centred, touch arriving on the second display, and the hide/re-show across a
+pause have all been run on the Saga through `debug.monomoon.dualscreen sim` — a virtual
+display, `input -d <id>` injected onto it, and the panel captured with
+`screencap -d <stable id>` (the 64-bit id, from `dumpsys SurfaceFlinger`; the logical id
+`screencap` wants is not the one `input -d` wants). The sim's own `second-panel.png` is
+colour-exchanged on the Saga — its plane arrives B,G,R,A while `copyPixelsFromBuffer` wants
+R,G,B,A — so size and position read true off it and the hues do not; screencap is the
+colour-true capture. What no machine here can show is a real clamshell's panel under a thumb,
+and whether the Moon visibly answers: in the scene reached on the Saga a pushed aim stick
+changes the frame about as much as no input at all, so a frame difference is not evidence
+either way about that. A first report from a Thor should say whether the panel is the smaller
+display (the rule above assumes it), whether the moon tracks the thumb, and whether `GAIN`
+(1 panel pixel per unit of relative motion, the same units the aim stick reports in) is too
+fast or too slow under a thumb — the `drag` line carries both numbers.
 
 ## Storage
 
