@@ -496,7 +496,67 @@ was tried, and the black of a dead panel says the same thing for free.
   log), and a panel that vanished between the pick and the `show()` is caught and logged:
   losing a screen is not a reason to lose a save.
 
-What has been run, and what has not: the Presentation, its black field, the moon at 33% of
+### Clicking from the panel
+
+Aiming is only half of what a thumb does, so the panel also presses the game's **Moon
+Interact** — the mouse click / R2 that lights the Moon and grabs. The rules are
+[libinput's](https://wayland.freedesktop.org/libinput/doc/latest/tapping.html), taken from
+`evdev-mt-touchpad-tap.c` and not from a summary of it, because a thumb that has used a
+trackpad already knows when it clicked and a panel with invented gestures is a panel that
+mis-clicks. `MMonoPadGestures` holds all of it.
+
+- **The machine is Android-free on purpose** — `MMonoPadGestures` imports nothing and takes
+  `(pointer id, x, y, now)`. That is what makes it testable: `adb shell input` is
+  single-pointer and cannot express the one gesture this feature is mostly about (a thumb in
+  the strip and a finger aiming), so the rules are proven on a host with `javac` and a list
+  of timestamps, and only their Android wrapper is proven on a device.
+- **A finger that arrives and stays never clicks** — libinput's `HOLD` state posts no button
+  however long it lasts or how far it goes, and that single rule is what lets a thumb rest or
+  sweep the Moon across a room without grabbing whatever is under the cursor. Only a *tap*
+  posts a press; a finger coming back onto the panel inside the window that press is held for
+  carries it on as a drag (tap-and-drag), and its lift ends it — no drag lock.
+- **The numbers** — 180ms for the touch to count (`DEFAULT_TAP_TIMEOUT_PERIOD`), the
+  platform's `getScaledTouchSlop()` for the distance it may wander (libinput's own threshold
+  is 1.3mm and the slop is 8dp ≈ 1.7mm), 160ms for the window the press is held with nobody
+  holding it (`DEFAULT_DRAG_TIMEOUT_PERIOD_BASE`). The last one is load-bearing twice over: it
+  is the tap-and-drag window *and* the reason a tap is a click the engine can sample at all —
+  a press and release inside one frame lights the Moon for a single sample, which is exactly
+  why the overlay's RT is a hold rather than a tap. Two taps in that window are two clicks.
+- **The strip** — the bottom `ZONE_MM` (10mm, the height of a clickpad's software button area)
+  clamped between a tenth and a quarter of the panel: pressing it holds the Interact for as
+  long as that finger stays, it never aims, and only its own lift lets go. A finger that
+  starts outside and slides in is not a press and one that left cannot come back to trigger
+  one — both fall out of deciding the role once, at the arrival. A second finger can aim while
+  it is held (`Out.aim` keeps flowing; `zoneHeld` and `tapHeld` are separate sources and both
+  must let go), and a press of the strip suspends tapping, so nothing fires twice.
+- **Lit is the press** — `LIT_ALPHA` (0xC0) against `MOON_ALPHA` (0x40), emitted from the one
+  place the state changes, so the Moon brightens for exactly as long as the engine holds the
+  interact and the panel's own capture is the truth about it: a lit Moon reads 162 where a
+  resting one reads 54. The strip's pill brightens with the strip.
+- **It goes in through the overlay** — `TouchOverlay.holdInteract` presses at the point that
+  overlay's aim last held, the same point RT presses at, and is booked so `releaseHeld()` lets
+  go of it; `MMonoSecondScreen.hide()` releases before dismissing, because a dismiss delivers
+  no `ACTION_UP` and GUIDE builds its input state out of events, so a press without its
+  release would last the session.
+- **Tap-to-click is default on, unlike libinput** — there, tapping is off unless the touchpad
+  has no buttons, because a user who does not know about tapping only sees phantom clicks. This
+  panel has no hardware button and the strip is the deliberate one, so the tap is the gesture a
+  thumb reaches for first. It is switched off by a checkbox drawn over the panel, which — like
+  the overlay's layout door — exists on the title screen only and disappears in-game, driven by
+  the same `steamworks.gd` report (`MMonoPadState.menu`). Saved as `tap_click` in the
+  overlay's own `controls` preferences, written on the tap rather than deferred: that deferral
+  exists for options cycled through while watching a preview, and this panel is dismissed the
+  moment the game starts.
+
+- **Proven on a device** — taps press and let go, a 900ms press-and-hold never presses, a
+  strip press holds and lights its pill, ten taps with the checkbox off do nothing while the
+  strip still works, the checkbox is on the panel at the title and gone in-game, and the
+  option survives a restart — all on the Saga's simulated panel (`input -d <id>`,
+  `screencap -d <stable id>`, sampled about ten times a second while the gestures ran). What
+  no adb session can do is give that panel two fingers, so the multi-touch case rests on the
+  host run of the machine and on the first real clamshell.
+
+What has been run, and what has not: the Presentation, its black field, the moon at a fifth of
 the panel and centred, touch arriving on the second display, and the hide/re-show across a
 pause have all been run on the Saga through `debug.monomoon.dualscreen sim` — a virtual
 display, `input -d <id>` injected onto it, and the panel captured with

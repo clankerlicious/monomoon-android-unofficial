@@ -75,12 +75,17 @@ public class MMonoApp extends com.godot.game.GodotApp {
 			// The engine half is the only one that can see a scene tree, so it reports the
 			// screen it is showing (steamworks.gd -> MMonoPadState.menu) and the overlay keeps
 			// its layout editor behind a button that belongs on the title screen alone. The
-			// call arrives on the engine's thread; a view is only touched from its own.
+			// lower panel's tap-to-click checkbox is a title-screen control on exactly the
+			// same grounds, so it rides the same report. The call arrives on the engine's
+			// thread; a view is only touched from its own.
 			MMonoPadState.setTitleListener(new MMonoPadState.TitleListener() {
 				@Override public void titleScreen(final boolean showing) {
 					if (overlay == null) return;
 					overlay.post(new Runnable() {
-						@Override public void run() { overlay.setMenuShowing(showing); }
+						@Override public void run() {
+							overlay.setMenuShowing(showing);
+							if (secondScreen != null) secondScreen.setTitleShowing(showing);
+						}
 					});
 				}
 			});
@@ -105,6 +110,12 @@ public class MMonoApp extends com.godot.game.GodotApp {
 		secondScreen = new MMonoSecondScreen(this, new MMonoSecondScreen.Aim() {
 			@Override public void sendRelative(float dx, float dy) {
 				MMonoApp.this.sendRelative(dx, dy);
+			}
+			@Override public void sendInteract(boolean down) {
+				// Through the overlay rather than straight to `sendButton`: the press lands
+				// where that aim last held, and `releaseHeld` on a pause lets go of it, which
+				// a panel that pressed a button on its own could not do.
+				if (overlay != null) overlay.holdInteract(down);
 			}
 		});
 		secondScreen.start();

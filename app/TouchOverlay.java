@@ -250,6 +250,8 @@ public class TouchOverlay extends View {
 	private final Paint hint = new Paint();
 	private final Paint hintShadow = new Paint();
 	private float aimX, aimY;             // where the pointer aim last was, for RT
+	/** The same press held from the lower panel instead of from a face; see holdInteract. */
+	private boolean heldFromPanel;
 	private float vw, vh;
 
 	public TouchOverlay(Context ctx, MouseSink sink) {
@@ -1211,6 +1213,21 @@ public class TouchOverlay extends View {
 	private float clampY(float y) { return Math.max(0f, Math.min(vh - 1, y)); }
 
 	/**
+	 * Hold or release the Moon Interact from somewhere that is not a face on this overlay,
+	 * which today means the lower panel of a dual-screen handheld (MMonoSecondScreen). It
+	 * presses the primary button at the point this overlay's aim last held - the same point
+	 * RT presses at, so the two can never disagree about where a click lands - and it is
+	 * booked as held rather than fired and forgotten, so that {@link #releaseHeld()} lets go
+	 * of it like any other held face. A panel that pressed a button straight into the engine
+	 * would have no such bookkeeping and would leave it down.
+	 */
+	void holdInteract(boolean down) {
+		if (heldFromPanel == down) return;
+		heldFromPanel = down;
+		sink.sendButton(aimX, aimY, MotionEvent.BUTTON_PRIMARY, down);
+	}
+
+	/**
 	 * Let go of everything the overlay is holding, the way a finger lets go when the
 	 * screen goes away. A pause is how a phone session ends - home button, another app,
 	 * the screen timing out - and a held mouse button or movement key that outlives it is
@@ -1241,6 +1258,9 @@ public class TouchOverlay extends View {
 			}
 			c.pointer = -1;
 		}
+		// And the lower panel's, which no pointer here is holding: a pause with a thumb flat
+		// on that panel is exactly the case this method exists for.
+		if (heldFromPanel) holdInteract(false);
 	}
 
 	// ---- right stick ---------------------------------------------------
