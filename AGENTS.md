@@ -606,6 +606,12 @@ not continuously.
   the output you were collecting.
 - Screenshots prove layout, not input: the overlay draws only in the modes the
   stored option allows.
+- A `screencap -d` given the *logical* id of a virtual display prints
+  `Display Id 'N' is not valid` and leaves the **previous** file on `/sdcard`
+  where the next `pull` finds it, so a flat, plausible trace can come off a
+  capture that never happened. Use the 64-bit id from `dumpsys SurfaceFlinger`,
+  and never send screencap's stderr to `/dev/null` while sampling a gesture:
+  the sample series that "shows" nothing changing is usually this.
 - Position-derived axis numbers: never assume `TRIGGER_RIGHT` is a trigger.
 - `adb shell input tap` speaks **screen** pixels, but the game window is inset
   by the display cutout (118px on the Saga's 2400x1080), so a left-anchored
@@ -629,3 +635,16 @@ not continuously.
   game's wording and not an invention. Inventory (LT, right mouse) has no panel
   to show at the bench beat the intro leaves the player on, because nothing has
   been collected yet; test it further into the story or the press will look lost.
+- Walking in a clean install, so a device test starts in the game and not in
+  the settings pages. Push the depot `MONOMOON_<ver>.zip` to
+  `/sdcard/Download/`, press "Choose game file…", and clear the Downloads
+  filter chips — this picker opens filtered to Audio and reports "No matches"
+  over a 285 MB pack that is right there. Then on the title: `Play` is the top
+  line (y=407 on 2400x1080), `Settings` sits dead centre below it (y=528) and
+  `Quit` below that, so a tap aimed at the middle of the menu is a tap on
+  Settings, and a session of settings screenshots is the symptom. Three save
+  slots follow, file 1 on the left: an occupied slot carries a play-time clock
+  and its last collected item, empty ones read `NEW GAME`. Only a new slot
+  plays the intro cutscene; it ends with the character bottom-left on a bench
+  and the Moon up and to their right. An occupied slot fades straight to its
+  checkpoint.
