@@ -553,8 +553,9 @@ mis-clicks. `MMonoPadGestures` holds all of it.
   strip still works, the checkbox is on the panel at the title and gone in-game, and the
   option survives a restart — all on the Saga's simulated panel (`input -d <id>`,
   `screencap -d <stable id>`, sampled about ten times a second while the gestures ran). What
-  no adb session can do is give that panel two fingers, so the multi-touch case rests on the
-  host run of the machine and on the first real clamshell.
+  no adb session can do is give that panel two fingers: that case rested on the host run of
+  the machine until an Ayn Thor ran the panel under real thumbs and reported the gestures
+  working.
 
 What has been run, and what has not: the Presentation, its black field, the moon at a fifth of
 the panel and centred, touch arriving on the second display, and the hide/re-show across a
@@ -567,10 +568,12 @@ R,G,B,A — so size and position read true off it and the hues do not; screencap
 colour-true capture. What no machine here can show is a real clamshell's panel under a thumb,
 and whether the Moon visibly answers: in the scene reached on the Saga a pushed aim stick
 changes the frame about as much as no input at all, so a frame difference is not evidence
-either way about that. A first report from a Thor should say whether the panel is the smaller
-display (the rule above assumes it), whether the moon tracks the thumb, and whether `GAIN`
-(1 panel pixel per unit of relative motion, the same units the aim stick reports in) is too
-fast or too slow under a thumb — the `drag` line carries both numbers.
+either way about that. An Ayn Thor has since carried that part of the proof, thumbs on glass
+and both fingers at once, reported good. Three numbers a report should still name before the
+sizing is called settled: whether the panel is the smaller display (the rule above assumes
+it), whether the Moon tracks the thumb, and whether `GAIN` (1 panel pixel per unit of
+relative motion, the same units the aim stick reports in) suits the hand at the wheel — the
+`drag` line carries both numbers if it needs turning.
 
 ## Storage
 
