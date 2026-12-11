@@ -20,8 +20,8 @@ An unofficial port of MONOMOON to Android!
  * Accepts your MONOMOON.pck file from your Steam install and patches it on-device
  * Save files are accessible via DocumentsUI (find it in the sidebar!) and it should be compatible with PC saves
  * Tested working on Android 13+! Possibly working on Android 7+ (untested)
- * Dual-screen support! Lower screen acts as a trackpad for the moon/pointer!
-  * Tap to click, with a mouse-button strip along its bottom edge (toggable on the title screen)
+ * Dual-screen support! Lower screen acts as a trackpad for the moon!
+  * With Tap to click, with a mouse-button strip along its bottom edge (toggable on the title screen)
 
 ### Installation:
 
@@ -41,4 +41,4 @@ An unofficial port of MONOMOON to Android!
 
 ### AI Use Disclosure
 
-This port was performed with omp (oh-my-pi) and Qwen 3.8 Flash Next running on a local AMD Strix Halo PC. No cloud AI was used in the making of this port.
+This port was performed with omp (oh-my-pi) and a model running on a local PC. No cloud AI was used in the making of this port.
